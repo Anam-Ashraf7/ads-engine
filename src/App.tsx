@@ -14,12 +14,15 @@ import { Freshness } from './provenance';
 import { LiveAlarm, LiveModeProvider } from './live/mode';
 import { Modal } from './ui';
 import { signOut } from './Login';
+import { CampaignDetailPage } from './pages/CampaignDetail';
+import { SeoPage, SeoSitePage } from './pages/SeoPage';
 
 const CRITICAL = openAlerts.filter((a) => a.severity === 'Critical').length;
 
 const NAV: { to: string; label: string; icon: ReactNode; count?: number; end?: boolean; match?: string; test?: boolean }[] = [
   { to: '/', label: 'Network', icon: Icon.network(), end: true, count: CRITICAL },
   { to: '/campaigns', label: 'Campaigns', icon: Icon.campaigns() },
+  { to: '/seo', label: 'SEO', icon: Icon.search() },
   { to: '/sponsors', label: 'Sponsors & revenue', icon: Icon.sponsors() },
   { to: '/api-check', label: 'API check', icon: Icon.plug(), test: true },
 ];
@@ -127,7 +130,7 @@ export function App() {
             </NavLink>
           ))}
         </div>
-        <div className="side-foot">Prototype for discussion. Sites, sponsors and numbers are made up; buttons change nothing real, except on API check and the live Google Ads card on Campaigns. Meta is sample data.</div>
+        <div className="side-foot">Prototype for discussion. Sites, sponsors and numbers are made up; buttons change nothing real, except on API check, the live Google Ads card on Campaigns, and Search Console on SEO once connected. Meta is sample data.</div>
       </nav>
       <div className="main">
         <LiveAlarm />
@@ -137,6 +140,9 @@ export function App() {
             <Route path="/" element={<NetworkPage />} />
             <Route path="/sites/:id" element={<SitePage />} />
             <Route path="/campaigns" element={<CampaignsPage />} />
+            <Route path="/campaigns/:platform/:id" element={<CampaignDetailPage />} />
+            <Route path="/seo" element={<SeoPage />} />
+            <Route path="/seo/:id" element={<SeoSitePage />} />
             <Route path="/sponsors" element={<SponsorsPage />} />
             <Route path="/api-check" element={<ApiCheckPage />} />
             <Route path="*" element={<div className="card">Page not found.</div>} />

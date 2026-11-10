@@ -122,7 +122,7 @@ export function MetaApprovals({ siteId }: { siteId?: string }) {
   );
 }
 
-function LearningCell({ set }: { set: MetaAdSet }) {
+export function LearningCell({ set }: { set: MetaAdSet }) {
   const state = learningOf(set);
   const week = weeklyResults(set);
   return (
@@ -220,6 +220,8 @@ export function MetaTable({ list, title, range }: { list: MetaCampaign[]; title?
                         <span className={freq >= TIRED_AT ? 'bad' : ''}>{freq.toFixed(1)}×</span>
                       </td>
                       <td className="card-acts" onClick={(e) => e.stopPropagation()}>
+                        <div className="row" style={{ flexWrap: 'nowrap', gap: 4 }}>
+                        <Link className="btn sm" to={`/campaigns/meta/${c.id}`}>Details</Link>
                         {stopped ? null : st === 'Running' ? (
                           <Act action="pauseCampaign" kind="sm" onClick={() => setPauseFor(c)}>
                             Pause
@@ -229,6 +231,7 @@ export function MetaTable({ list, title, range }: { list: MetaCampaign[]; title?
                             Restart
                           </Act>
                         )}
+                        </div>
                       </td>
                     </tr>
                     {isOpen && (

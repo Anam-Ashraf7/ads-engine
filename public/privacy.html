@@ -20,21 +20,29 @@
     <main>
       <a href="/">Ads engine</a>
       <h1>Privacy policy</h1>
-      <p class="date">Last updated 5 November 2026</p>
+      <p class="date">Last updated 10 November 2026</p>
       <p>Ads engine is a dashboard run by the Ads engine team for managing ads across a network of websites. This policy explains how it accesses, uses, stores and shares Google user data.</p>
 
       <h2>Google data we access</h2>
-      <p>When someone signs in with Google and gives permission, Ads engine asks for one permission: <code>https://www.googleapis.com/auth/adwords</code>, which allows it to manage Google Ads accounts through the Google Ads API. It can access this data for the accounts that person can reach and the team has connected:</p>
+      <p>When someone signs in with Google and gives permission, Ads engine asks for these permissions:</p>
       <ul>
-        <li>Account IDs and whether an account is a test account.</li>
+        <li><code>https://www.googleapis.com/auth/adwords</code>, which allows it to manage Google Ads accounts through the Google Ads API.</li>
+        <li><code>https://www.googleapis.com/auth/webmasters.readonly</code>, which allows it to read, but not change, Google Search Console data. It is asked for only when the team has switched on the search (SEO) reports.</li>
+      </ul>
+      <p>It can access this data for the accounts and websites that person can reach and the team has connected:</p>
+      <ul>
+        <li>Google Ads account IDs and whether an account is a test account.</li>
         <li>Campaigns, budgets and experiments, including their names, status and settings.</li>
-        <li>Spending and performance figures, and conversion tracking settings.</li>
+        <li>Ad spending and performance figures, and conversion tracking settings.</li>
+        <li>The list of websites in Search Console and the access level for each.</li>
+        <li>Google Search figures for those websites: clicks, impressions, click rate and average position, by day, search term, page, country and device.</li>
+        <li>Whether a page is in Google's index, for pages the team checks one at a time.</li>
       </ul>
       <p>It does not ask for access to Gmail, Drive, contacts or any other Google service.</p>
 
       <h2>How we use it</h2>
       <ul>
-        <li>To show the team how its campaigns are spending and performing.</li>
+        <li>To show the team how its campaigns are spending and performing, and how its websites appear in Google Search.</li>
         <li>To make changes the team asks for, such as pausing a campaign, changing a daily budget or running a test.</li>
         <li>To keep spending inside the monthly cap the team sets, which can lower budgets or pause campaigns automatically.</li>
       </ul>
@@ -44,7 +52,7 @@
       <ul>
         <li>The Google sign-in token is saved as a private file on the team's server, which is hosted by Render. It is never sent to the browser.</li>
         <li>The server keeps logs of the actions it takes, which can include account IDs, campaign names, budget amounts and spending figures.</li>
-        <li>Other Ads data is read from Google when it's needed and is not kept in a database.</li>
+        <li>Other Google Ads and Search Console data is read from Google when it's needed and is not kept in a database. Search Console figures are held in the server's memory for up to 30 minutes so the same report isn't requested twice.</li>
       </ul>
 
       <h2>How we share it</h2>

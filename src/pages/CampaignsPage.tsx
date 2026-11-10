@@ -354,6 +354,7 @@ export function CampaignsPage() {
                       <td className="num hide-sm">{c.frequency ? `${c.frequency.toFixed(1)}×` : <span className="muted">—</span>}</td>
                       <td className="card-acts" onClick={(e) => e.stopPropagation()}>
                         <div className="row" style={{ flexWrap: 'nowrap', gap: 4 }}>
+                          <Link className="btn sm" to={`/campaigns/google/${c.id}`}>Details</Link>
                           {!stopped && <Act action="pauseCampaign" kind="sm" onClick={() => override(`cmp:${c.id}`, st === 'Enabled' ? 'Paused' : 'Enabled', `${c.name} ${st === 'Enabled' ? 'paused' : 'restarted'} (mockup: no Google Ads call)`)}>
                             {st === 'Enabled' ? 'Pause' : 'Restart'}
                           </Act>}
@@ -452,7 +453,7 @@ export function CampaignsPage() {
 
 type CmpMetrics = ReturnType<typeof campaignMetrics>;
 /** Details behind a campaign row's numbers: all of them come straight from Google Ads. */
-function cmpInfo(key: 'spend' | 'conv' | 'cpa', c: Campaign, m: CmpMetrics, range: number): Explain {
+export function cmpInfo(key: 'spend' | 'conv' | 'cpa', c: Campaign, m: CmpMetrics, range: number): Explain {
   const base = { sources: ['ads' as const], period: periodOf(range) };
   if (key === 'spend')
     return {

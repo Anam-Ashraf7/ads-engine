@@ -23,6 +23,7 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGate, hostingConfig, serveDashboard } from './hosting.mjs';
 import { createMeta, metaConfig } from './meta.mjs';
+import { createGsc, gscConfig } from './gsc.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const V = 'v25';
@@ -129,6 +130,15 @@ try {
 } catch (err) {
   metaProblem = err.message;
 }
+// Search Console (SEO): read-only, off until GSC_ENABLED=true (server/gsc.mjs). Uses the same Google login as Google Ads.
+let gscProblem = null;
+let gsc = null;
+try {
+  gsc = createGsc({ cfg: gscConfig(rawEnv), accessToken: () => accessToken() });
+} catch (err) {
+  gscProblem = err.message;
+}
+
 let accessTokenValue = '';
 function redact(text) {
   let s = String(text);
@@ -754,6 +764,7 @@ const ROUTES = [
   ['POST', /^\/api\/experiments$/, 'experiments', (cid, m, b) => steps.experiments(cid, b)],
   ['GET', /^\/api\/keyword-ideas$/, 'keyword-ideas', (cid) => steps.keywordIdeas(cid)],
   ['POST', /^\/api\/cleanup$/, 'cleanup', (cid) => steps.cleanup(cid)],
+  ...(gsc?.routes ?? [['GET', /^\/api\/seo\/health$/, 'seo-health', () => ({ ok: false, enabled: true, httpStatus: 200, summary: `Search Console settings problem: ${gscProblem}` })]]),
   ...(meta?.routes ?? [['GET', /^\/api\/meta\/health$/, 'meta-health', () => ({ ok: !metaProblem, enabled: false, httpStatus: 200, summary: metaProblem ? `Meta is switched on but not set up: ${redact(metaProblem)}` : 'Meta ads are not connected (META_ENABLED is off).' })]]),
 ];
 
@@ -789,7 +800,7 @@ const server = createServer(async (req, res) => {
   } catch (err) {
     const msg = redact(err?.message ?? String(err));
     console.log(`${new Date().toISOString().slice(11, 19)} ${req.method} ${url.pathname} → ${err?.httpCode ? `REFUSED ${err.httpCode}` : 'ERROR'} ${msg}`);
-    send(res, err?.httpCode ?? 200, { ok: false, refused: !!err?.httpCode, step: route[2], durationMs: Date.now() - t0, httpStatus: err?.httpCode ?? err?.http ?? 0, summary: msg, google: err?.google ? trim(err.google) : undefined });
+    send(res, err?.httpCode ?? 200, { ok: false, refused: !!err?.httpCode, step: route[2], durationMs: Date.now() - t0, httpStatus: err?.httpCode ?? err?.http ?? 0, summary: msg, hint: err?.hint ?? undefined, google: err?.google ? trim(err.google) : undefined });
   }
 });
 
@@ -817,6 +828,8 @@ function startCapJob() {
   setInterval(run, cfg.capEveryHours * 3_600_000);
 }
 
+if (gscProblem) console.log(`Search Console NOT connected: ${gscProblem}`);
+else if (gsc) gsc.steps.health().then((h) => console.log(redact(`${h.summary.startsWith("Search Console") ? "" : "Search Console: "}${h.summary}${h.hint ? ` (${h.hint})` : ''}`)));
 if (metaProblem) console.log(`Meta ads NOT connected: ${redact(metaProblem)}`);
 if (meta) {
   meta.steps.health().then((h) => console.log(redact(`Meta ads: ${h.summary}`)));

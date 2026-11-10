@@ -69,6 +69,12 @@ export const Icon = {
       <path d="M5 12l5 5 9-10" />
     </Svg>
   ),
+  search: (s?: number) => (
+    <Svg size={s}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-4-4" />
+    </Svg>
+  ),
   plug: (s?: number) => (
     <Svg size={s}>
       <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />

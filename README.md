@@ -103,6 +103,23 @@ Then `npm run dev:live`. Campaigns shows a **Meta ad account** box: *New paused 
 
 **Sources:** [authorization and tiers](https://developers.facebook.com/docs/marketing-api/get-started/authorization) · [campaigns](https://developers.facebook.com/docs/marketing-api/reference/ad-campaign-group/) · [ad sets](https://developers.facebook.com/docs/marketing-api/reference/ad-campaign/) · [creatives](https://developers.facebook.com/docs/marketing-api/get-started/basic-ad-creation/create-an-ad-creative/) · [ads](https://developers.facebook.com/docs/marketing-api/get-started/basic-ad-creation/create-an-ad/) · [ad accounts](https://developers.facebook.com/docs/marketing-api/reference/ad-account/) · [insights](https://developers.facebook.com/docs/marketing-api/reference/ad-account/insights/) · [currencies](https://developers.facebook.com/docs/marketing-api/currencies) · [sandbox accounts](https://developers.facebook.com/documentation/development/create-an-app/marketing-api-use-cases) · [system-user tokens](https://developers.facebook.com/docs/marketing-api/system-users/install-apps-and-generate-tokens/) · [errors](https://developers.facebook.com/docs/graph-api/guides/error-handling/) · [rate limits](https://developers.facebook.com/docs/graph-api/overview/rate-limiting/) · [versions](https://developers.facebook.com/docs/graph-api/changelog/)
 
+## Search Console (SEO, ready, switched off)
+
+The **SEO** page shows Google Search clicks, impressions, click rate and position for every site. Sample sites use
+made-up numbers in the exact shape the Search Console API returns (`src/data/seo.ts`); real sites come through
+`server/gsc.mjs`, which is read-only and off until `GSC_ENABLED=true`.
+
+To switch it on:
+1. In Search Console, add each site and verify ownership with the Google account the dashboard signs in with.
+2. Google Cloud Console > Google Auth Platform > Data Access: add `https://www.googleapis.com/auth/webmasters.readonly`
+   and note whether it is listed as sensitive (a sensitive scope needs its own review after brand verification).
+3. Add `GSC_ENABLED=true` (and optionally `GSC_SITES`) to the server settings, run `npm run login` again and allow
+   Search Console, then restart. On Render, update the `server.env` and `refresh-token` secret files.
+
+Facts from Google's docs that shape the screens: data runs 2-3 days behind (up to a week for a new site); search terms
+never add up to the total (private searches are hidden, top rows only); URL inspection is one page at a time, 2,000 a
+day per site, and shows the indexed version only. Four sources are shown side by side: web search, the News tab, Discover and Google News; Discover and Google News record no position and have no search terms. Tests: `npm run test:seo`.
+
 ## Look
 
 One look: **Standard**, a clean, conventional analytics dashboard. (The earlier "Survey" land-plan look was dropped on 2026-10-23.)

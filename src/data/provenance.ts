@@ -100,7 +100,7 @@ export const SOURCES: Source[] = [
     short: 'Search Console',
     provides: 'Search clicks, impressions, average position',
     every: 'once a day',
-    lateAfterH: 60,
+    lateAfterH: 96, // Search Console itself runs 2–3 days behind, so a 3-day gap is normal
     syncs: [
       { at: at(3, '07:00'), rows: 14_880, ok: true },
       { at: at(1, '07:00'), rows: 0, ok: true, error: 'No new days available yet.' },

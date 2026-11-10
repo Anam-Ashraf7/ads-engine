@@ -1,5 +1,5 @@
 // PROTOTYPE: shared bits used by every screen.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './icons';
 import { Num, type Explain } from './provenance';
 import { useApp, type Action } from './state';
@@ -65,15 +65,49 @@ export function Act({ action, onClick, children, kind = '', title }: { action: A
   );
 }
 
+/**
+ * A dialog: focus moves in and stays in, Escape closes it, and focus goes back where it was. With nothing to confirm,
+ * the only button says "Close".
+ */
 export function Modal({ title, children, onClose, onConfirm, confirm = 'Confirm', danger, confirmDisabled }: { title: string; children: ReactNode; onClose: () => void; onConfirm?: () => void; confirm?: string; danger?: boolean; confirmDisabled?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close.current();
+      }
+      if (e.key !== 'Tab' || !box.current) return;
+      const items = [...box.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')];
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === box.current)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      before?.focus?.();
+    };
+  }, []);
   return (
     <div className="modal-back" onMouseDown={onClose}>
-      <div className="modal" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
+      <div className="modal" ref={box} tabIndex={-1} onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
         <h2>{title}</h2>
         <div className="modal-body">{children}</div>
         <div className="modal-foot">
           <button className="btn" onClick={onClose}>
-            Cancel
+            {onConfirm ? 'Cancel' : 'Close'}
           </button>
           {onConfirm && (
             <button className={`btn ${danger ? 'danger' : 'primary'}`} onClick={onConfirm} disabled={confirmDisabled}>

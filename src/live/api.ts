@@ -104,3 +104,26 @@ export function money(n: number, currency = 'USD') {
   }
 }
 export const usd = (n: number) => money(n, 'USD');
+
+// ---------- Search Console (SEO), read-only ----------
+export interface SeoHealth extends StepResult {
+  enabled?: boolean;
+  sites?: { siteUrl: string; permissionLevel: string }[];
+  others?: { siteUrl: string; permissionLevel: string }[];
+  hint?: string | null;
+}
+export interface SeoOverviewSite {
+  siteUrl: string;
+  last?: string | null;
+  start?: string;
+  totals?: { clicks: number; impressions: number; ctr: number; position: number };
+  previous?: { clicks: number; impressions: number; ctr: number; position: number };
+  error?: string;
+  hint?: string | null;
+}
+export const seoApi = {
+  health: () => call('GET', '/seo/health') as Promise<SeoHealth>,
+  overview: (days: number) => call('GET', `/seo/overview?days=${days}`) as Promise<StepResult & { sites?: SeoOverviewSite[] }>,
+  performance: (site: string, days: number, type = 'web') => call('GET', `/seo/performance?site=${encodeURIComponent(site)}&days=${days}&type=${type}`),
+  inspect: (site: string, url: string) => call('POST', '/seo/inspect', { site, url }),
+};

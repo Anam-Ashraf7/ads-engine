@@ -78,6 +78,23 @@ const washOf = (ratio: number) =>
 // Tiles are small, so drop the shared parts of names ("MedfordVoices" → "Medford"); hover shows the full name.
 const shortName = (name: string) => name.replace(/Voices$/, '').replace(/^What's On /, '');
 
+type GlancePlatform = 'all' | 'google' | 'meta';
+const GLANCE: { key: GlancePlatform; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'google', label: 'Google Ads' },
+  { key: 'meta', label: 'Meta' },
+];
+const PLATFORM_KEY = 'ae.glance.platform';
+function savedPlatform(): GlancePlatform {
+  try {
+    const v = localStorage.getItem(PLATFORM_KEY);
+    return v === 'google' || v === 'meta' ? v : 'all';
+  } catch {
+    return 'all';
+  }
+}
+const spendOn = (r: Row, p: GlancePlatform) => (p === 'meta' ? r.m.metaSpend : p === 'google' ? r.m.spend - r.m.metaSpend : r.m.spend);
+
 const HIDE_KEY = 'ae.glance.hidden';
 function savedHidden() {
   try {
@@ -96,6 +113,15 @@ export function EstatePlan({ rows, range }: { rows: Row[]; range: number }) {
   const [size, setSize] = useState({ w: 1100, h: 400 });
   const [hover, setHover] = useState<Row | null>(null);
   const [hidden, setHiddenState] = useState(savedHidden);
+  const [platform, setPlatformState] = useState(savedPlatform);
+  const choosePlatform = (p: GlancePlatform) => {
+    setPlatformState(p);
+    setHover(null);
+    try {
+      localStorage.setItem(PLATFORM_KEY, p);
+    } catch {}
+  };
+  const shown = useMemo(() => (platform === 'all' ? rows : rows.filter((r) => (platform === 'meta' ? r.ads.meta.total : r.ads.google.total) > 0)), [rows, platform]);
   const setHidden = (h: boolean) => {
     setHiddenState(h);
     try {
@@ -109,15 +135,15 @@ export function EstatePlan({ rows, range }: { rows: Row[]; range: number }) {
     const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [hidden]);
+  }, [hidden, range]);
 
   const plan = useMemo(() => {
-    const totalSpend = rows.reduce((a, r) => a + r.m.spend, 0);
+    const totalSpend = shown.reduce((a, r) => a + spendOn(r, platform), 0);
     // Sites without spend still get a small tile so they stay visible.
-    const floor = Math.max(1, (totalSpend / Math.max(1, rows.length)) * 0.12);
-    const value = (r: Row) => Math.max(r.m.spend, floor);
+    const floor = Math.max(1, (totalSpend / Math.max(1, shown.length)) * 0.12);
+    const value = (r: Row) => Math.max(spendOn(r, platform), floor);
     const byCountry = new Map<string, Row[]>();
-    for (const r of rows) byCountry.set(r.s.country, [...(byCountry.get(r.s.country) ?? []), r]);
+    for (const r of shown) byCountry.set(r.s.country, [...(byCountry.get(r.s.country) ?? []), r]);
     const districts = [...byCountry.entries()]
       .map(([name, rs]) => ({ name, rs: [...rs].sort((a, b) => value(b) - value(a)), total: rs.reduce((a, r) => a + value(r), 0) }))
       .sort((a, b) => b.total - a.total);
@@ -139,11 +165,13 @@ export function EstatePlan({ rows, range }: { rows: Row[]; range: number }) {
           i,
           rect: r,
           contribution: d.rs.reduce((a, x) => a + x.m.contribution, 0),
+          spend: d.rs.reduce((a, x) => a + spendOn(x, platform), 0),
           parcels: squarify(d.rs.map(value), inner).map((p, j) => ({ row: d.rs[j], p })),
         };
       }),
     };
-  }, [rows, size]);
+  }, [shown, platform, size]);
+  const platformName = platform === 'google' ? 'Google Ads' : 'Meta';
 
   if (hidden)
     return (
@@ -164,9 +192,25 @@ export function EstatePlan({ rows, range }: { rows: Row[]; range: number }) {
       <header className="plan-head">
         <h2>Sites at a glance</h2>
         <span className="small muted">
-          Area is ad spend over {range} days; colour is contribution per €1 spent. A corner dot means the site is also on Meta. {TOUCH ? 'Tap a tile to read it.' : 'Click a tile to open the site.'}
+          {platform === 'all' ? (
+            <>
+              Area is ad spend over {range} days; colour is contribution per €1 spent. <span className="ad-marks"><i>G</i></span> Google Ads and <span className="ad-marks"><i className="m">M</i></span> Meta show what's running.
+            </>
+          ) : (
+            <>
+              {shown.length} of {rows.length} sites use {platformName}. Area is {platformName} spend over {range} days; colour is still the whole site's contribution per €1.
+            </>
+          )}{' '}
+          {TOUCH ? 'Tap a tile to read it.' : 'Click a tile to open the site.'}
         </span>
         <span className="spacer" />
+        <div className="seg" role="group" aria-label="Ad platform shown on the tiles">
+          {GLANCE.map((g) => (
+            <button key={g.key} className={platform === g.key ? 'on' : ''} aria-pressed={platform === g.key} onClick={() => choosePlatform(g.key)}>
+              {g.label}
+            </button>
+          ))}
+        </div>
         <Legend scale={plan.scale} />
         <button className="btn sm" onClick={() => setHidden(true)} aria-expanded title="Hide the tiles; the table below has the same numbers">
           Hide
@@ -174,13 +218,19 @@ export function EstatePlan({ rows, range }: { rows: Row[]; range: number }) {
       </header>
       {/* keyed on the range so the wash inks in again when the period changes */}
       <div className="plan" ref={ref} key={range} onMouseLeave={() => setHover(null)}>
+        {shown.length === 0 && (
+          <div className="plan-empty">
+            <span>No sites here use {platformName}.</span>
+            <button className="btn sm" onClick={() => choosePlatform('all')}>Show all platforms</button>
+          </div>
+        )}
         {plan.districts.map((d) => (
           <div key={d.name} className="district" style={{ left: d.rect.x, top: d.rect.y, width: d.rect.w, height: d.rect.h, ['--i' as string]: d.i }}>
             {/* narrow districts drop the site count so the total stays readable */}
-            <div className="district-label" title={`${d.name}: ${d.rs.length} sites, contribution ${eur(d.contribution)}`}>
+            <div className="district-label" title={`${d.name}: ${d.rs.length} sites, ${platform === 'all' ? `contribution ${eur(d.contribution)}` : `${platformName} spend ${eur(d.spend)}`}`}>
               <b>{d.name}</b>
               {d.rect.w >= 180 && <span>{d.rs.length} sites</span>}
-              <span className={d.contribution < 0 ? 'bad' : 'good'}>{eurK(d.contribution)}</span>
+              {platform === 'all' ? <span className={d.contribution < 0 ? 'bad' : 'good'}>{eurK(d.contribution)}</span> : <span>{eurK(d.spend)} spend</span>}
             </div>
             <div className="district-body" style={{ height: d.rect.h - HEADER }}>
               {d.parcels.map(({ row, p }) => {
@@ -188,6 +238,11 @@ export function EstatePlan({ rows, range }: { rows: Row[]; range: number }) {
                 const deep = isDeep(ratio) && row.state === 'Live';
                 const named = p.w > 58 && p.h > 26;
                 const valued = p.w > 46 && p.h > 40;
+                const onG = row.ads.google.running > 0;
+                const onM = row.ads.meta.running > 0;
+                // The smallest tiles only have room for the rarer mark.
+                const marks = platform === 'all' && p.w >= 15 && p.h >= 15;
+                const both = p.w >= 32;
                 return (
                   <button
                     key={row.s.id}
@@ -196,11 +251,16 @@ export function EstatePlan({ rows, range }: { rows: Row[]; range: number }) {
                     onMouseEnter={() => setHover(row)}
                     onFocus={() => setHover(row)}
                     onClick={() => (TOUCH && hover?.s.id !== row.s.id ? setHover(row) : nav(`/sites/${row.s.id}`))}
-                    aria-label={`${row.s.name}, ${row.state}, ads on ${row.ads.label}, spend ${eur(row.m.spend)}, contribution ${eur(row.m.contribution)}`}
+                    aria-label={`${row.s.name}, ${row.state}, ads on ${row.ads.label}, ${platform === 'all' ? '' : `${platformName} `}spend ${eur(spendOn(row, platform))}, contribution ${eur(row.m.contribution)}`}
                   >
-                    {row.ads.meta.running > 0 && <i className="pmeta" aria-hidden />}
+                    {marks && (onM || (onG && both)) && (
+                      <span className="pmarks" aria-hidden>
+                        {onG && both && <i>G</i>}
+                        {onM && <i className="m">M</i>}
+                      </span>
+                    )}
                     {named && <span className="pname">{shortName(row.s.name)}</span>}
-                    {valued && <span className="pval">{eurK(row.m.contribution)}</span>}
+                    {valued && <span className="pval">{eurK(platform === 'all' ? row.m.contribution : spendOn(row, platform))}</span>}
                   </button>
                 );
               })}
@@ -217,7 +277,8 @@ export function EstatePlan({ rows, range }: { rows: Row[]; range: number }) {
             </span>
             <span className="spacer" />
             <span>Ads on: {hover.ads.label}</span>
-            <span>Spend {eur(hover.m.spend)}</span>
+            {platform !== 'all' && <span>{platformName} spend {eur(spendOn(hover, platform))}</span>}
+            <span>{platform === 'all' ? 'Spend' : 'All ad spend'} {eur(hover.m.spend)}</span>
             <span>Revenue {eur(hover.m.revenue)}</span>
             <b className={hover.m.contribution < 0 ? 'bad' : 'good'}>Contribution {eur(hover.m.contribution)}</b>
             {hover.alerts.length > 0 && <span className="bad">{hover.alerts.length} alert{hover.alerts.length > 1 ? 's' : ''}</span>}

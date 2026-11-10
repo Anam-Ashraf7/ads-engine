@@ -21,11 +21,12 @@ import {
   LAST_DAY,
   type Site,
 } from '../data/mock';
-import { compact, delta, eur, eurK, num, pct, shortDate } from '../format';
+import { compact, delta, eur, eurK, longDate, num, pct, shortDate } from '../format';
 import { Icon } from '../icons';
 import { ActivityLog, explain, explainCap } from '../provenance';
 import { Act, Card, Kpi, Modal, Pill, Placeholder, RiskPill, StatePill } from '../ui';
 import { siteRisk } from '../data/mock';
+import { changeOf, changeTone, sampleReport } from '../data/seo';
 import { campaignTotals, frequencyOf, learningOf, metaLimitOf, metaBySite, platformStopped } from '../data/meta';
 import { AdPlatformsCard, AdsOnLine, TestModal } from './SiteAds';
 
@@ -273,7 +274,7 @@ function SiteDetail({ s }: { s: Site }) {
                 return (
                   <tr key={c.id}>
                     <td>
-                      <span className="site-name">{c.name}</span>
+                      <Link className="site-name" to={`/campaigns/google/${c.id}`}>{c.name}</Link>
                       <span className="sub">Google Ads · {c.type}</span>
                     </td>
                     <td data-label="Status">
@@ -292,7 +293,7 @@ function SiteDetail({ s }: { s: Site }) {
                 return (
                   <tr key={metaC.id}>
                     <td>
-                      <span className="site-name">{metaC.name}</span>
+                      <Link className="site-name" to={`/campaigns/meta/${metaC.id}`}>{metaC.name}</Link>
                       <span className="sub">Meta · {metaC.adSets.length} ad set{metaC.adSets.length > 1 ? 's' : ''} · seen {frequencyOf(t).toFixed(1)}× each</span>
                     </td>
                     <td data-label="Status">
@@ -411,25 +412,38 @@ function SpendCard({ s, cap }: { s: Site; cap: number }) {
 }
 
 function SeoCard({ s }: { s: Site }) {
-  const tone = s.seo.score >= 80 ? 'ok' : s.seo.score >= 65 ? 'warn' : 'danger';
+  const { range } = useApp();
+  const r = sampleReport(s, range);
+  const t = r.totals;
+  const p = r.previous;
   return (
-    <Card title="Content and SEO health" extra={<span className={`pill t-${tone}`}>{s.seo.score}/100</span>}>
-      <dl className="dl">
-        <dt>Pages in Google</dt>
-        <dd>
-          {num(s.seo.indexed)} <span className={s.seo.indexedChange >= 0 ? 'good' : 'bad'}>({s.seo.indexedChange >= 0 ? '+' : ''}{s.seo.indexedChange} this week)</span>
-        </dd>
-        <dt>Average position</dt>
-        <dd>{s.seo.avgPosition.toFixed(1)}</dd>
-        <dt>Page speed (Core Web Vitals)</dt>
-        <dd>{s.seo.cwvPass ? <span className="good">Pass</span> : <span className="bad">Fail</span>}</dd>
-      </dl>
+    <Card title="Google Search" extra={<Link className="btn sm" to={`/seo/${s.id}`}>SEO details</Link>}>
+      {!t || !p ? (
+        <p className="small muted" style={{ margin: 0 }}>{r.summary}</p>
+      ) : (
+        <dl className="dl">
+          <dt>Clicks</dt>
+          <dd>
+            {num(t.clicks)} <span className={changeTone(changeOf(t.clicks, p.clicks))}>({delta(t.clicks, p.clicks)})</span>
+          </dd>
+          <dt>Impressions</dt>
+          <dd>{num(t.impressions)}</dd>
+          <dt>Average position</dt>
+          <dd>{t.position?.toFixed(1) ?? '—'}</dd>
+          <dt>Click rate</dt>
+          <dd>{(t.ctr * 100).toFixed(1)}%</dd>
+        </dl>
+      )}
+      <p className="small muted" style={{ margin: '10px 0 0' }}>From Search Console (sample), to {r.lastFinal ? longDate(r.lastFinal) : '—'}. Google runs 2–3 days behind.</p>
       {s.seo.issues.length > 0 && (
-        <ul style={{ margin: '10px 0 0', paddingLeft: 18 }} className="small">
-          {s.seo.issues.map((i) => (
-            <li key={i}>{i}</li>
-          ))}
-        </ul>
+        <>
+          <div className="small" style={{ marginTop: 10, fontWeight: 620 }}>From the site check (sample)</div>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 18 }} className="small">
+            {s.seo.issues.map((i) => (
+              <li key={i}>{i}</li>
+            ))}
+          </ul>
+        </>
       )}
     </Card>
   );
