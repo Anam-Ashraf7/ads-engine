@@ -16,6 +16,8 @@
 // - Errors: https://developers.facebook.com/docs/graph-api/guides/error-handling/
 //   Rate limits: https://developers.facebook.com/docs/graph-api/overview/rate-limiting/
 
+import { adParams, adSetParams, campaignParams, checkMetaAd, checkMetaCampaign, creativeParams, hashOf, imageParams } from './meta-create.mjs';
+
 export const META_VERSION = 'v26.0'; // https://developers.facebook.com/docs/graph-api/changelog/
 const GRAPH = 'https://graph.facebook.com';
 export const PREFIX = 'ae-meta-';
@@ -72,7 +74,10 @@ export function hintFor(code) {
   return null;
 }
 
-export function createMeta({ cfg, token, appSecretProof = null, fetchImpl = fetch, now = () => new Date(), logCap = () => {}, readCapLog = () => [] }) {
+export function createMeta({ cfg, token, appSecretProof = null, fetchImpl = fetch, now = () => new Date(), logCap = () => {}, readCapLog = () => [], policy = null }) {
+  // policy(ad, {platform, countries}) → { ok, level, findings } (server/policy-check.mjs). Not ok = the ad is not sent.
+  const policyOf = (ad, countries) => (policy ? policy({ primaryText: ad.primaryText, headline: ad.headline, description: ad.description, finalUrl: ad.link }, { platform: 'meta', countries }) : null);
+  const policyRefusal = (pol, warnings) => ({ ok: false, httpStatus: 400, summary: `Not sent to Meta (policy check): ${pol.findings.filter((f) => f.level === 'block').map((f) => f.message).join(' ')}`, errors: pol.findings.filter((f) => f.level === 'block').map((f) => f.message), warnings, policy: pol });
   const base = `${cfg.graphBase}/${META_VERSION}`;
 
   async function graph(method, path, params = {}, { idempotencyKey } = {}) {
@@ -344,6 +349,86 @@ export function createMeta({ cfg, token, appSecretProof = null, fetchImpl = fetc
       return { ok: confirmed, httpStatus: 200, summary: `Daily budget set to ${daily} ${account.currency}; Meta now reports ${fromMinor(back.daily_budget, account.currency)} ${account.currency}.` };
     },
 
+    /**
+     * Your own campaign: image, campaign, ad set, creative and ad, in that order, every one PAUSED. Meta has no
+     * all-or-nothing call, so if a step is refused we stop and say what was made (all of it paused).
+     */
+    async createCampaign(id, body = {}) {
+      const { errors, warnings, campaign: c } = checkMetaCampaign(body, { maxDaily: cfg.maxDaily });
+      const pageId = c.pageId || cfg.pageId;
+      if (!pageId) errors.push('No Facebook Page: every Meta ad runs from a Page. Set META_PAGE_ID on the server.');
+      if (errors.length) return { ok: false, httpStatus: 400, summary: `Not sent to Meta: ${errors.join(' ')}`, errors, warnings };
+      const pol = policyOf(c.ad, c.countries);
+      if (pol && !pol.ok) return policyRefusal(pol, warnings);
+      const account = await readAccount(id);
+      const minor = toMinor(c.daily, account.currency);
+      if (minor < 1) throw refuse(400, 'Daily budget is too small for this currency.');
+      const name = `${PREFIX}${c.name}-${now().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14)}`;
+      const created = {};
+      const step = async (key, path, params) => {
+        created[key] = (await graph('POST', path, params, { idempotencyKey: `${name}-${key}` })).id;
+      };
+      try {
+        const hash = hashOf(await graph('POST', `act_${id}/adimages`, imageParams(c.ad, name)));
+        if (!hash) throw new Error('Meta did not send back an image hash.');
+        await step('campaign', `act_${id}/campaigns`, campaignParams(name));
+        await step('adSet', `act_${id}/adsets`, adSetParams(name, created.campaign, c, minor));
+        await step('creative', `act_${id}/adcreatives`, creativeParams(name, pageId, c.ad, hash));
+        await step('ad', `act_${id}/ads`, adParams(name, created.adSet, created.creative, 'PAUSED'));
+      } catch (err) {
+        err.message = `Stopped after creating ${Object.keys(created).join(', ') || 'nothing'} (all paused). ${err.message}`;
+        throw err;
+      }
+      const back = await graph('GET', created.campaign, { fields: 'status' });
+      return {
+        ok: back.status === 'PAUSED',
+        warn: warnings.length > 0,
+        httpStatus: 200,
+        summary: `Created "${name}": ${c.daily} ${account.currency}/day, ${c.countries.join(', ')}, one ad. Meta reports it ${back.status}; switch it on when you're ready. Meta reviews every ad before it shows.`,
+        campaignId: created.campaign,
+        name,
+        created,
+        warnings,
+        ...(pol ? { policy: pol } : {}),
+      };
+    },
+
+    /** One more ad in a campaign's ad set. On a running campaign it goes out once Meta approves it, so it needs confirm "ENABLE <id>". */
+    async addAd(campaignId, body = {}) {
+      const { errors, warnings, ad } = checkMetaAd(body);
+      const pageId = String(body.pageId ?? '').replace(/\D/g, '') || cfg.pageId;
+      if (!pageId) errors.push('No Facebook Page: every Meta ad runs from a Page. Set META_PAGE_ID on the server.');
+      if (errors.length) return { ok: false, httpStatus: 400, summary: `Not sent to Meta: ${errors.join(' ')}`, errors, warnings };
+      const c = await ownedCampaign(campaignId);
+      const id = digits(c.account_id);
+      const sets = (await graphAll(`${campaignId}/adsets`, { fields: 'id,name,status,targeting' })).filter((s) => s.status === 'ACTIVE' || s.status === 'PAUSED');
+      const set = sets.find((s) => s.status === 'ACTIVE') ?? sets[0];
+      if (!set) return { ok: false, httpStatus: 400, summary: `Campaign ${campaignId} has no ad set to put an ad in.` };
+      const pol = policyOf(ad, set.targeting?.geo_locations?.countries ?? []);
+      if (pol && !pol.ok) return policyRefusal(pol, warnings);
+      const running = c.status === 'ACTIVE' && set.status === 'ACTIVE';
+      if (running) {
+        if (body.confirm !== `ENABLE ${campaignId}`) throw refuse(409, `Campaign ${campaignId} is running, so a new ad starts spending once Meta approves it. Send confirm "ENABLE ${campaignId}".`);
+        const account = await readAccount(id);
+        const spent = await spendThisMonth(id);
+        if (spent >= cfg.monthlyCap) throw refuse(409, `This account has spent ${spent.toFixed(2)} ${account.currency} of its ${cfg.monthlyCap} ${account.currency} monthly cap, so no new ad can go out.`);
+      }
+      const name = `${PREFIX}ad-${now().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14)}`;
+      const hash = hashOf(await graph('POST', `act_${id}/adimages`, imageParams(ad, name)));
+      if (!hash) throw new Error('Meta did not send back an image hash.');
+      const creative = (await graph('POST', `act_${id}/adcreatives`, creativeParams(name, pageId, ad, hash), { idempotencyKey: `${name}-creative` })).id;
+      const newAd = (await graph('POST', `act_${id}/ads`, adParams(name, set.id, creative, running ? 'ACTIVE' : 'PAUSED'), { idempotencyKey: `${name}-ad` })).id;
+      return {
+        ok: !!newAd,
+        warn: warnings.length > 0,
+        httpStatus: 200,
+        summary: `Added an ad to "${set.name}" (${running ? 'on, once Meta approves it' : 'paused, goes on with the campaign'}).`,
+        ad: newAd,
+        warnings,
+        ...(pol ? { policy: pol } : {}),
+      };
+    },
+
     capCheck: (id, b) => capAccount(id, { monthlyCap: Number(b?.monthlyCap) || undefined, apply: !!b?.apply, source: 'manual' }),
     capLog: () => ({ ok: true, httpStatus: 200, summary: 'Meta cap decisions, newest first.', entries: readCapLog(50) }),
   };
@@ -358,6 +443,8 @@ export function createMeta({ cfg, token, appSecretProof = null, fetchImpl = fetc
     ['GET', /^\/api\/meta\/health$/, 'meta-health', () => steps.health()],
     ['GET', /^\/api\/meta\/campaigns$/, 'meta-campaigns', inAccount((id) => steps.campaigns(id))],
     ['POST', /^\/api\/meta\/setup$/, 'meta-setup', inAccount((id, b) => steps.setup(id, b))],
+    ['POST', /^\/api\/meta\/campaigns\/create$/, 'meta-create-campaign', inAccount((id, b) => steps.createCampaign(id, b))],
+    ['POST', /^\/api\/meta\/campaigns\/(\d+)\/ads$/, 'meta-add-ad', (cid, m, b) => steps.addAd(m[1], b)],
     ['POST', /^\/api\/meta\/campaigns\/(\d+)\/status$/, 'meta-status', (cid, m, b) => steps.setStatus(m[1], b)],
     ['POST', /^\/api\/meta\/campaigns\/(\d+)\/budget$/, 'meta-budget', (cid, m, b) => steps.setBudget(m[1], b)],
     ['POST', /^\/api\/meta\/cap-check$/, 'meta-cap-check', inAccount((id, b) => steps.capCheck(id, b))],

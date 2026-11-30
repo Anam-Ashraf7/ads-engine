@@ -28,6 +28,15 @@ Then open http://127.0.0.1:5180/api-check and press **Run all checks**, or use P
 - **What a test account can't show:** spend, clicks, conversions and Quality Score stay at zero because the ads never run. Real numbers need a real account, which needs Explorer or Basic API access for the Cloud project.
 - **Saved login expired?** (`invalid_grant`): run `npm run login`, sign in, then start `npm run dev:live` again.
 
+### Creating campaigns and ads
+
+On the Google Ads card (Campaigns → Google Ads), **New campaign** creates your own Search campaign and **Add ad** adds an ad to an existing one. Code: `server/gads-create.mjs` (checks and operations, tested by `npm run test:create`), served by `POST /api/campaigns/create` and `POST /api/campaigns/:id/ads`.
+
+- **One all-or-nothing call:** budget, campaign, countries, language, ad group, responsive search ad and keywords go to Google together, so a refused keyword never leaves half a campaign.
+- **Checked before anything is sent**, against Google's published limits ([ad text](https://support.google.com/google-ads/answer/7684791), [account limits](https://support.google.com/google-ads/answer/6372658)): 3–15 headlines of up to 30 characters, 2–4 descriptions of up to 90, display paths of up to 15, at most 3 active responsive search ads per ad group. Also: an https landing page (not example.com), a daily budget within the server cap, a price per click no higher than the budget, and a tick that the ads aren't about politics, elections or social issues.
+- **Always paused.** Switching on stays a separate step. In live mode, adding an ad to a running campaign needs the same typed confirmation as switching it on, and is refused once the monthly cap is reached.
+- **Countries** (US, GB, IE, CA, AU, PT, ES, IT) use IDs from Google's geo-target file; **languages** (en, pt, es, it) from Google's codes page.
+
 ## Hosting on Render
 
 One web service runs both the dashboard and the API (`render.yaml`). `npm run login` still runs on a laptop: it saves a Google login once, and that file is uploaded to Render.
@@ -90,7 +99,16 @@ META_PAGE_ID=123456789                # the Facebook Page ads run under; needed 
 META_MAX_DAILY_BUDGET=10
 META_MONTHLY_CAP=20
 ```
-Then `npm run dev:live`. Campaigns shows a **Meta ad account** box: *New paused campaign*, *Switch on*, *Pause*, *Budget*, *Run cap check now*.
+Then `npm run dev:live`. Campaigns → Meta shows a **Meta ad account** box: *New campaign*, *Add ad*, *Switch on*, *Pause*, *Budget*, *Run cap check now*.
+
+**Creating campaigns and ads** (`server/meta-create.mjs`, `src/live/MetaCreateForms.tsx`, tests `npm run test:meta-create`)
+- *New campaign* is a form: name, landing page (https), image (JPG/PNG up to 8 MB, our limit), primary text, headline, optional description, button, countries, daily budget, with a rough preview. The server checks everything first and sends nothing to Meta if any check fails.
+- It then makes, in order: image upload → campaign (Traffic, `special_ad_categories: []`) → ad set (link clicks, the countries, the daily budget) → creative (on the Page from `META_PAGE_ID`) → ad. **All paused.** If a step fails, it says what was already created; that part stays paused.
+- EU countries (IE, PT, ES, IT) need two names Meta shows under the EU transparency rules: who the ad is for (beneficiary) and who pays. Both are required together.
+- Two ticks are required: not about politics, elections or social issues (Meta stopped these ads in the EU on 6 Oct 2025), and not housing, jobs, credit or financial services (those need a special category).
+- Text limits: Meta recommends a 25-character headline and 90-character primary text; longer text is allowed, so the form only warns.
+- *Add ad* adds image, creative and ad to the campaign's ad set. On a running campaign the ad goes live once Meta approves it, so the form asks you to type the campaign name, and the server refuses it at the monthly cap.
+- Tested only against a fake Meta server, not the real one.
 
 **3. Going live**
 1. List the real ad account and set `META_MODE=live`. Meta has no field saying an account is a sandbox, so the server can't tell: the allowlist is the guard.
@@ -102,6 +120,32 @@ Then `npm run dev:live`. Campaigns shows a **Meta ad account** box: *New paused 
 **To confirm on the first sandbox run** (the docs don't settle these): that `spend` in Insights is in whole currency units, not cents; that Meta accepts `is_adset_budget_sharing_enabled=false` on the campaign as sent; Meta's minimum daily budget; whether sandbox insights return mock numbers through the same fields.
 
 **Sources:** [authorization and tiers](https://developers.facebook.com/docs/marketing-api/get-started/authorization) · [campaigns](https://developers.facebook.com/docs/marketing-api/reference/ad-campaign-group/) · [ad sets](https://developers.facebook.com/docs/marketing-api/reference/ad-campaign/) · [creatives](https://developers.facebook.com/docs/marketing-api/get-started/basic-ad-creation/create-an-ad-creative/) · [ads](https://developers.facebook.com/docs/marketing-api/get-started/basic-ad-creation/create-an-ad/) · [ad accounts](https://developers.facebook.com/docs/marketing-api/reference/ad-account/) · [insights](https://developers.facebook.com/docs/marketing-api/reference/ad-account/insights/) · [currencies](https://developers.facebook.com/docs/marketing-api/currencies) · [sandbox accounts](https://developers.facebook.com/documentation/development/create-an-app/marketing-api-use-cases) · [system-user tokens](https://developers.facebook.com/docs/marketing-api/system-users/install-apps-and-generate-tokens/) · [errors](https://developers.facebook.com/docs/graph-api/guides/error-handling/) · [rate limits](https://developers.facebook.com/docs/graph-api/overview/rate-limiting/) · [versions](https://developers.facebook.com/docs/graph-api/changelog/)
+
+## AdSense site setup (ready, switched off)
+
+Read-only checker on Sponsors & revenue → AdSense. For every site it shows what is done and the one next step before the site can show ads. Code: `server/adsense.mjs`, `src/live/AdsenseSetup.tsx`. Tests: `npm run test:adsense`. **Only tested against a fake AdSense and fake sites.**
+
+A site shows ads only when: (1) we can edit it, (2) our AdSense code is in its pages, (3) the domain is added in AdSense and approved, (4) Auto ads is on. The checker opens each site's home page and `/ads.txt` (only domains on our list), and reads the AdSense account's sites (state, Auto ads). It changes nothing: adding a site, requesting review and turning on Auto ads are done by a person in AdSense, because the normal AdSense API can only list sites.
+
+Setup in `server/.env.local`:
+```
+ADSENSE_ENABLED=true
+ADSENSE_PUBLISHER_ID=pub-1234567890123456   # AdSense → Account → Account information
+ADSENSE_SITES_FILE=sites.json               # optional, default server/sites.json
+```
+Then `npm run login` again and tick the AdSense (read-only) box. Copy `server/sites.example.json` to `server/sites.json` and list every site: `domain` (no https://), `platform` (`custom`, `wordpress`, `webflow`, `other`) and `access` (true if we can edit it). Domains that are in AdSense but not on the list are shown too.
+
+Sources: [head code and meta tag](https://support.google.com/adsense/answer/12169212) · [ads.txt](https://support.google.com/adsense/answer/12171612) · [Sites API](https://developers.google.com/adsense/management/reference/rest/v2/accounts.sites) · [subdomains](https://support.google.com/adsense/answer/12170421) · [Auto ads](https://support.google.com/adsense/answer/9261307) · [Site Kit](https://sitekit.withgoogle.com/documentation/supported-services/adsense/)
+
+## Policy check and page scorer (on)
+
+- **Policy check** (`server/policy-check.mjs`, words in `server/policy-words.mjs`): runs on every Google and Meta create. A
+  `block` finding refuses the ad ("Not sent to Google/Meta (policy check): …"); `review` findings go back with the result
+  and show in the toast. Rules come from Google's Misrepresentation and Editorial pages and Meta's personal-attributes and
+  social-issue rules; each finding links its source. Word lists are a first pass (spec, Section 13).
+- **Page scorer** (`server/page-scorer.mjs`): `POST /api/checks/page {url}` opens one of OUR pages (from `server/sites.json`)
+  and returns ok / warn / fail with words, ad slots and reasons. Thresholds are ours (Google gives none).
+- Both are on the Campaigns page in the "Ad and page checks" card. Tests: `npm run test:policy`, `npm run test:page`.
 
 ## Search Console (SEO, ready, switched off)
 

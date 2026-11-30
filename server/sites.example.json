@@ -1,0 +1,5 @@
+[
+  { "domain": "lisbonvoices.example", "platform": "custom", "access": true, "note": "Built from our own site code" },
+  { "domain": "whatsonsintra.example", "platform": "wordpress", "access": true },
+  { "domain": "visitcapecod.example", "platform": "webflow", "access": false, "note": "Ask the owner for Webflow access" }
+]

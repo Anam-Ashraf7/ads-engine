@@ -44,8 +44,12 @@ const url =
     client_id: oauth.client_id,
     redirect_uri: redirectUri,
     response_type: 'code',
-    // Search Console (read-only) is asked for only while GSC_ENABLED=true, so the consent screen lists only what's used.
-    scope: ['https://www.googleapis.com/auth/adwords', ...(String(env.GSC_ENABLED).toLowerCase() === 'true' ? ['https://www.googleapis.com/auth/webmasters.readonly'] : [])].join(' '),
+    // Search Console and AdSense (both read-only) are asked for only while switched on, so the consent screen lists only what's used.
+    scope: [
+      'https://www.googleapis.com/auth/adwords',
+      ...(String(env.GSC_ENABLED).toLowerCase() === 'true' ? ['https://www.googleapis.com/auth/webmasters.readonly'] : []),
+      ...(String(env.ADSENSE_ENABLED).toLowerCase() === 'true' ? ['https://www.googleapis.com/auth/adsense.readonly'] : []),
+    ].join(' '),
     access_type: 'offline',
     prompt: 'consent',
     code_challenge: challenge,

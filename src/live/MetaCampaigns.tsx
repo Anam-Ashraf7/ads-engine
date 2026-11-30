@@ -1,34 +1,10 @@
 // PROTOTYPE: the Meta ad account box on Campaigns. Shows nothing until META_ENABLED=true in server/.env.local.
-// Campaigns are created paused; switching one on asks you to type its name, in sandbox mode too.
+// New campaign and Add ad create everything paused; switching on asks you to type the name, in sandbox mode too.
 import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../state';
 import { Act, Card, Modal, Pill } from '../ui';
-import { call, money, type StepResult } from './api';
-
-interface MetaCampaign {
-  id: string;
-  name: string;
-  status: string;
-  effectiveStatus: string;
-  daily: number | null;
-  budgetAt: string;
-  monthToDate: { spend: number; clicks: number; impressions: number };
-}
-interface MetaHealth extends StepResult {
-  enabled?: boolean;
-  mode?: 'sandbox' | 'live';
-  caps?: { maxDailyBudget: number; monthlyCap: number; capEveryHours: number };
-  lastCap?: { time: string; source: string; summary?: string } | null;
-}
-
-export const metaApi = {
-  health: () => call('GET', '/meta/health') as Promise<MetaHealth>,
-  campaigns: () => call('GET', '/meta/campaigns'),
-  setup: () => call('POST', '/meta/setup'),
-  setStatus: (id: string, status: 'PAUSED' | 'ACTIVE', confirm?: string) => call('POST', `/meta/campaigns/${id}/status`, { status, confirm }),
-  setBudget: (id: string, daily: number) => call('POST', `/meta/campaigns/${id}/budget`, { daily }),
-  capCheck: (apply: boolean) => call('POST', '/meta/cap-check', { apply }),
-};
+import { metaApi, policyNote, money, type MetaHealth, type MetaLiveCampaign as MetaCampaign, type StepResult } from './api';
+import { AddMetaAdModal, NewMetaCampaignModal } from './MetaCreateForms';
 
 function useMetaHealth() {
   const [health, setHealth] = useState<MetaHealth | null>(null);
@@ -66,6 +42,8 @@ export function MetaCampaigns() {
   const [budget, setBudget] = useState('');
   const [enableFor, setEnableFor] = useState<MetaCampaign | null>(null);
   const [typed, setTyped] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [adFor, setAdFor] = useState<MetaCampaign | null>(null);
   const enabled = !!health?.enabled;
   const fmt = (n: number) => money(n, currency);
 
@@ -82,6 +60,14 @@ export function MetaCampaigns() {
   }, [enabled, load]);
 
   if (!health?.enabled) return null;
+  const noPage = health.pageConfigured ? undefined : 'Set META_PAGE_ID on the server: every Meta ad runs from a Facebook Page';
+  const created = async (r: StepResult) => {
+    setCreating(false);
+    setAdFor(null);
+    toast(`Meta: ${r.summary}${policyNote(r)}`);
+    await load();
+    await refresh();
+  };
 
   const run = async (key: string, fn: () => Promise<StepResult>) => {
     setBusy(key);
@@ -165,6 +151,9 @@ export function MetaCampaigns() {
                       }}
                     >
                       Budget
+                    </Act>{' '}
+                    <Act action="startTest" kind="sm" title={noPage} disabled={!!noPage} onClick={() => setAdFor(c)}>
+                      Add ad
                     </Act>
                   </td>
                 </tr>
@@ -181,14 +170,17 @@ export function MetaCampaigns() {
           Monthly cap <b>{fmt(health.caps?.monthlyCap ?? 0)}</b> · checked every {health.caps?.capEveryHours} h
         </span>
         {health.lastCap?.summary && <span className="small muted">Last check: {health.lastCap.summary}</span>}
+        {noPage && <span className="warn-text">{noPage}</span>}
         <span className="spacer" />
-        <Act action="setCap" kind="sm" onClick={() => run('setup', metaApi.setup)}>
-          {busy === 'setup' ? 'Creating…' : 'New paused campaign'}
-        </Act>
         <Act action="setCap" kind="sm" onClick={() => run('cap', () => metaApi.capCheck(true))}>
           {busy === 'cap' ? 'Checking…' : 'Run cap check now'}
         </Act>
+        <Act action="startTest" kind="sm primary" title={noPage} disabled={!!noPage} onClick={() => setCreating(true)}>
+          New campaign
+        </Act>
       </div>
+      {creating && <NewMetaCampaignModal maxDaily={health.caps?.maxDailyBudget ?? 0} currency={currency} onClose={() => setCreating(false)} onDone={created} />}
+      {adFor && <AddMetaAdModal campaign={adFor} onClose={() => setAdFor(null)} onDone={created} />}
       {budgetFor && (
         <Modal
           title={`Daily budget · ${budgetFor.name}`}

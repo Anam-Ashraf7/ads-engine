@@ -24,6 +24,7 @@ export interface LiveCampaign {
   dailyUsd: number; // in the account's currency
   monthToDate: { spendUsd: number; clicks: number; impressions: number; conversions: number };
   testCampaign: boolean;
+  experimentType: 'BASE' | 'DRAFT' | 'EXPERIMENT' | string;
 }
 
 export interface CapEntry {
@@ -84,6 +85,10 @@ export const api = {
   /** Live mode: switching on needs confirm "ENABLE <id>"; the server refuses it otherwise. */
   setStatus: (id: string, status: 'PAUSED' | 'ENABLED', confirm?: string) => call('POST', `/campaigns/${id}/status`, { status, confirm }),
   setBudget: (id: string, dailyUsd: number) => call('POST', `/campaigns/${id}/budget`, { dailyUsd }),
+  /** Your own Search campaign, always created paused. The server checks every field against Google's limits. */
+  createCampaign: (body: Record<string, unknown>) => call('POST', '/campaigns/create', body),
+  /** A new ad in an existing campaign. Live mode, running campaign: needs confirm "ENABLE <id>". */
+  addAd: (id: string, ad: Record<string, unknown>, confirm?: string) => call('POST', `/campaigns/${id}/ads`, { ...ad, confirm }),
   ads: () => call('GET', '/ads'),
   keywords: () => call('GET', '/keywords'),
   conversions: () => call('GET', '/conversions'),
@@ -104,6 +109,57 @@ export function money(n: number, currency = 'USD') {
   }
 }
 export const usd = (n: number) => money(n, 'USD');
+
+// ---------- Meta (Facebook and Instagram) ----------
+export interface MetaHealth extends StepResult {
+  enabled?: boolean;
+  mode?: 'sandbox' | 'live';
+  accounts?: { id: string; name?: string; currency?: string; status?: string; error?: string }[];
+  pageConfigured?: boolean;
+  caps?: { maxDailyBudget: number; monthlyCap: number; capEveryHours: number };
+  lastCap?: { time: string; source: string; summary?: string } | null;
+}
+export interface MetaLiveCampaign {
+  id: string;
+  name: string;
+  objective: string;
+  status: string;
+  effectiveStatus: string;
+  daily: number | null;
+  budgetAt: string;
+  monthToDate: { spend: number; clicks: number; impressions: number };
+}
+export const metaApi = {
+  health: () => call('GET', '/meta/health') as Promise<MetaHealth>,
+  campaigns: () => call('GET', '/meta/campaigns'),
+  setStatus: (id: string, status: 'PAUSED' | 'ACTIVE', confirm?: string) => call('POST', `/meta/campaigns/${id}/status`, { status, confirm }),
+  setBudget: (id: string, daily: number) => call('POST', `/meta/campaigns/${id}/budget`, { daily }),
+  capCheck: (apply: boolean) => call('POST', '/meta/cap-check', { apply }),
+  /** Image, campaign, ad set, creative and ad, all created paused. */
+  createCampaign: (body: Record<string, unknown>) => call('POST', '/meta/campaigns/create', body),
+  /** Running campaign: needs confirm "ENABLE <id>". */
+  addAd: (id: string, ad: Record<string, unknown>, confirm?: string) => call('POST', `/meta/campaigns/${id}/ads`, { ...ad, confirm }),
+};
+
+// ---------- AdSense setup checker, read-only ----------
+export interface AdsenseRow {
+  domain: string;
+  platform: 'custom' | 'wordpress' | 'webflow' | 'other';
+  access: boolean | null;
+  unlisted?: boolean;
+  note?: string;
+  adsense: { domain: string; state: string; autoAdsEnabled: boolean; coveredBy?: string } | null;
+  code: { script: boolean; meta: boolean; otherPublisher: boolean; error?: string } | null;
+  adsTxt: boolean | null;
+  stage: string;
+  ready: boolean;
+  step: string;
+  blockers?: string[];
+}
+export const adsenseApi = {
+  health: () => call('GET', '/adsense/health'),
+  sites: (refresh = false) => call('GET', `/adsense/sites${refresh ? '?refresh=1' : ''}`),
+};
 
 // ---------- Search Console (SEO), read-only ----------
 export interface SeoHealth extends StepResult {
@@ -127,3 +183,33 @@ export const seoApi = {
   performance: (site: string, days: number, type = 'web') => call('GET', `/seo/performance?site=${encodeURIComponent(site)}&days=${days}&type=${type}`),
   inspect: (site: string, url: string) => call('POST', '/seo/inspect', { site, url }),
 };
+
+// ---------- Policy check (ad text) and page scorer (landing pages), both read-only ----------
+export interface PolicyFinding {
+  rule: string;
+  level: 'block' | 'review' | 'warn' | 'fail' | 'info';
+  platform?: string;
+  message: string;
+  source?: string;
+  words?: string[];
+}
+export interface PolicyResult {
+  ok: boolean;
+  level: 'block' | 'review' | 'warn' | null;
+  findings: PolicyFinding[];
+}
+export interface PageScore extends StepResult {
+  verdict?: 'ok' | 'warn' | 'fail';
+  findings?: PolicyFinding[];
+  measures?: { status: number; title: string; h1: string; words: number; adSlots: number; wordsPerAd: number | null; autoAds: boolean; canonical: string | null; noindex: boolean };
+}
+export const checksApi = {
+  ad: (ad: Record<string, unknown>, platform: 'google' | 'meta', countries: string[]) => call('POST', '/checks/ad', { ad, platform, countries }) as Promise<StepResult & { policy?: PolicyResult }>,
+  page: (url: string) => call('POST', '/checks/page', { url }) as Promise<PageScore>,
+};
+/** " · 2 things for a person to check: …" when a sent ad had review-level policy findings, else ''. */
+export function policyNote(r: StepResult): string {
+  const pol = r.policy as PolicyResult | undefined;
+  const review = pol?.findings.filter((f) => f.level === 'review') ?? [];
+  return review.length ? ` · Policy check: ${review.length} thing${review.length > 1 ? 's' : ''} for a person to check (${review.map((f) => f.rule).join(', ')}).` : '';
+}

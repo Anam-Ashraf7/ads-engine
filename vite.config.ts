@@ -10,6 +10,8 @@ export default defineConfig({
     port: Number(process.env.AE_WEB_PORT || 5180),
     strictPort: true,
     // PROTOTYPE: the Google Ads server (server/gads-server.mjs). Only used by the API check page and the live card.
-    proxy: { '^/api/': `http://127.0.0.1:${process.env.AE_API_PORT || 5190}` }, // AE_API_PORT: point a second copy at another server
+    // AE_API_PORT: point a second copy at another server. changeOrigin stays false so the server sees the browser's own
+    // host, which its "request came from another site" check compares with Origin; the short form would rewrite it.
+    proxy: { '^/api/': { target: `http://127.0.0.1:${process.env.AE_API_PORT || 5190}`, changeOrigin: false } },
   },
 });

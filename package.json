@@ -14,7 +14,12 @@
     "login": "node server/login.mjs",
     "test:meta": "node --test server/meta.test.mjs",
     "test:hosting": "node --test server/hosting.test.mjs",
-    "test:seo": "node --test server/gsc.test.mjs"
+    "test:seo": "node --test server/gsc.test.mjs",
+    "test:create": "node --test server/gads-create.test.mjs",
+    "test:meta-create": "node --test server/meta-create.test.mjs",
+    "test:adsense": "node --test server/adsense.test.mjs",
+    "test:policy": "node --test server/policy-check.test.mjs",
+    "test:page": "node --test server/page-scorer.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.2.5",

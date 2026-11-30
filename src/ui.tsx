@@ -53,12 +53,12 @@ export const RiskPill = ({ risk }: { risk: Risk }) => (
 export const Pill = ({ tone = 'muted', children }: { tone?: string; children: ReactNode }) => <span className={`pill t-${tone}`}>{children}</span>;
 
 /** A button that is disabled (with a reason) when the current role isn't allowed to do it. */
-export function Act({ action, onClick, children, kind = '', title }: { action: Action; onClick: () => void; children: ReactNode; kind?: string; title?: string }) {
+export function Act({ action, onClick, children, kind = '', title, disabled }: { action: Action; onClick: () => void; children: ReactNode; kind?: string; title?: string; disabled?: boolean }) {
   const { can, needs, globalPause } = useApp();
   const ok = can(action);
   const blocked = globalPause && action !== 'globalPause' && action !== 'salesTask' && action !== 'assignOwner';
   return (
-    <button className={`btn ${kind}`} disabled={!ok || blocked} title={!ok ? needs(action) : blocked ? 'Global pause is on' : title} onClick={onClick}>
+    <button className={`btn ${kind}`} disabled={!ok || blocked || disabled} title={!ok ? needs(action) : blocked ? 'Global pause is on' : title} onClick={onClick}>
       {!ok && Icon.lock()}
       {children}
     </button>
@@ -69,7 +69,7 @@ export function Act({ action, onClick, children, kind = '', title }: { action: A
  * A dialog: focus moves in and stays in, Escape closes it, and focus goes back where it was. With nothing to confirm,
  * the only button says "Close".
  */
-export function Modal({ title, children, onClose, onConfirm, confirm = 'Confirm', danger, confirmDisabled }: { title: string; children: ReactNode; onClose: () => void; onConfirm?: () => void; confirm?: string; danger?: boolean; confirmDisabled?: boolean }) {
+export function Modal({ title, children, onClose, onConfirm, confirm = 'Confirm', danger, confirmDisabled, wide }: { title: string; children: ReactNode; onClose: () => void; onConfirm?: () => void; confirm?: string; danger?: boolean; confirmDisabled?: boolean; wide?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -102,7 +102,7 @@ export function Modal({ title, children, onClose, onConfirm, confirm = 'Confirm'
   }, []);
   return (
     <div className="modal-back" onMouseDown={onClose}>
-      <div className="modal" ref={box} tabIndex={-1} onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`modal${wide ? ' wide' : ''}`} ref={box} tabIndex={-1} onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
         <h2>{title}</h2>
         <div className="modal-body">{children}</div>
         <div className="modal-foot">

@@ -5,6 +5,7 @@ import { DISCOUNT_LIMIT, useApp } from '../state';
 import { LineChart } from '../charts';
 import { COUNTRIES, deals, deliveries, kindLine, LAST_DAY, leads, OWNERS, siteById, siteMetrics, sites, SPOT_KINDS, STAGES, TODAY, type Deal } from '../data/mock';
 import { DeliveryTab, Inventory, LeadsTab } from './SponsorTabs';
+import { AdsenseSetup } from '../live/AdsenseSetup';
 import { explain, Num, periodOf, type Explain } from '../provenance';
 import { compact, delta, eur, eurK, longDate, medDate, num, pct, shortDate } from '../format';
 import { Icon } from '../icons';
@@ -273,6 +274,7 @@ export function SponsorsPage() {
       )}
 
       {tab === 'invoices' && <Invoices list={scoped.filter((d) => d.invoice)} />}
+      {tab === 'adsense' && <AdsenseSetup />}
       {tab === 'adsense' && <AdSense rows={ads} range={range} />}
       {tab === 'inventory' && <Inventory siteIds={new Set(scopedSites.map((s) => s.id))} />}
       {tab === 'delivery' && <DeliveryTab list={liveDeals} />}

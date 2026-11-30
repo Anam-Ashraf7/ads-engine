@@ -10,6 +10,7 @@ import { Num, periodOf, type Explain } from '../provenance';
 import { Act, Card, Kpi, Modal, Pill, Select, useSort } from '../ui';
 import { LiveCampaigns } from '../live/LiveCampaigns';
 import { MetaCampaigns, MetaPill } from '../live/MetaCampaigns';
+import { PolicyChecks } from '../live/PolicyChecks';
 import { approvalsWaiting, addMetrics, campaignTotals, learningOf, metaCampaigns, platformStopped, type Learning } from '../data/meta';
 import { MetaApprovals, MetaCap, MetaKpis, MetaTable, MetaTemplates, PlatformCompare } from './MetaAds';
 
@@ -245,6 +246,7 @@ export function CampaignsPage() {
       </div>}
 
       {view === 'google' && <LiveCampaigns />}
+      {(view === 'google' || view === 'meta') && <PolicyChecks />}
 
       {showGoogle && moves.length > 0 && (
         <Card flush title={`Suggested budget moves (${moves.length})`} extra={<span className="small muted">the system suggests, a person approves</span>}>

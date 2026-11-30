@@ -24,6 +24,10 @@ import { fileURLToPath } from 'node:url';
 import { createGate, hostingConfig, serveDashboard } from './hosting.mjs';
 import { createMeta, metaConfig } from './meta.mjs';
 import { createGsc, gscConfig } from './gsc.mjs';
+import { adsenseConfig, createAdsense, readSites } from './adsense.mjs';
+import { checkAdPolicy } from './policy-check.mjs';
+import { createPageScorer } from './page-scorer.mjs';
+import { adOperation, campaignOperations, checkAd, checkCampaign, LIMITS } from './gads-create.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const V = 'v25';
@@ -107,6 +111,19 @@ const SECRETS = [oauth.client_secret, refreshToken, hosting.password, hosting.se
 
 // Meta ads: off until META_ENABLED=true (server/meta.mjs). A bad setting stops Meta only, never Google Ads.
 const metaLogFile = (d = new Date()) => resolve(HERE, 'logs', `meta-cap-${d.toISOString().slice(0, 7)}.jsonl`);
+// Our site list (server/sites.json): which pages are ours. Used by the policy check and the page scorer.
+let sitesProblem = null;
+let SITES = [];
+try {
+  SITES = readSites(rawEnv, { resolvePath: (p) => (isAbsolute(p) ? p : resolve(HERE, p)) });
+} catch (err) {
+  sitesProblem = err.message;
+}
+const ourDomains = () => SITES.map((s) => s.domain);
+/** Policy check for ad text (server/policy-check.mjs): every Google and Meta ad passes it before it is sent. */
+const policy = (ad, ctx) => checkAdPolicy(ad, { ...ctx, ourDomains: ourDomains() });
+const pageScorer = createPageScorer({ sites: SITES });
+
 let meta = null;
 let metaProblem = null;
 try {
@@ -119,6 +136,7 @@ try {
     meta = createMeta({
       cfg: mc,
       token,
+      policy,
       appSecretProof: appSecret ? createHmac('sha256', appSecret).update(token).digest('hex') : null,
       logCap: (entry) => {
         mkdirSync(resolve(HERE, 'logs'), { recursive: true });
@@ -137,6 +155,14 @@ try {
   gsc = createGsc({ cfg: gscConfig(rawEnv), accessToken: () => accessToken() });
 } catch (err) {
   gscProblem = err.message;
+}
+// AdSense setup checker: read-only, off until ADSENSE_ENABLED=true (server/adsense.mjs). Same Google login again.
+let adsenseProblem = null;
+let adsense = null;
+try {
+  adsense = createAdsense({ cfg: adsenseConfig(rawEnv, { resolvePath: (p) => (isAbsolute(p) ? p : resolve(HERE, p)) }), accessToken: () => accessToken() });
+} catch (err) {
+  adsenseProblem = err.message;
 }
 
 let accessTokenValue = '';
@@ -299,6 +325,12 @@ function readCapLog(limit = 50) {
 
 // ---------- steps ----------
 // Each takes the account id first and returns { ok, warn?, httpStatus, summary, google }. The router adds step + durationMs.
+const googlePolicy = (ad, countries) => policy({ headlines: ad.headlines, descriptions: ad.descriptions, paths: [ad.path1, ad.path2], finalUrl: ad.finalUrl }, { platform: 'google', countries });
+const policyRefusal = (pol) => {
+  const blocks = pol.findings.filter((f) => f.level === 'block').map((f) => f.message);
+  return { ok: false, httpStatus: 400, summary: `Not sent to Google (policy check): ${blocks.join(' ')}`, errors: blocks, policy: pol };
+};
+
 const steps = {
   async health() {
     await accessToken();
@@ -403,6 +435,68 @@ const steps = {
           ? `Created a ${amt(cid, 1)}/day budget, a PAUSED Search campaign, an ad group, a responsive search ad and 2 keywords (${created.length} items).`
           : `Google refused: ${errorCodes(r.json).join('; ')}`,
       campaignId,
+      google: trim(r.json),
+    };
+  },
+
+  /** Your own Search campaign: budget, countries, language, one ad and its keywords, in one all-or-nothing call. Always PAUSED. */
+  async createCampaign(cid, body) {
+    const { errors, campaign } = checkCampaign(body, { maxDaily: cfg.maxDaily });
+    if (errors.length) return { ok: false, httpStatus: 400, summary: `Not sent to Google: ${errors.join(' ')}`, errors };
+    const pol = googlePolicy(campaign.ad, campaign.countries);
+    if (!pol.ok) return policyRefusal(pol);
+    await guardWrites(cid);
+    const { fullName, mutateOperations } = campaignOperations(cid, campaign, { prefix: PREFIX, stamp: stamp() });
+    const r = await gads(`customers/${cid}/googleAds:mutate`, { mutateOperations });
+    if (r.status !== 200) {
+      const codes = errorCodes(r.json);
+      return { ok: false, httpStatus: r.status, summary: `Google refused, so nothing was created: ${codes.join('; ')}`, errors: codes, google: trim(r.json) };
+    }
+    const created = (r.json.mutateOperationResponses ?? []).map((x) => Object.values(x)[0]?.resourceName).filter(Boolean);
+    const campaignId = created.find((rn) => rn.includes('/campaigns/'))?.split('/').pop();
+    const back = await search(cid, `SELECT campaign.status, campaign.name FROM campaign WHERE campaign.id = ${Number(campaignId)}`);
+    const status = back.json.results?.[0]?.campaign?.status;
+    return {
+      ok: status === 'PAUSED',
+      httpStatus: 200,
+      summary: `Created "${fullName}": ${amt(cid, campaign.daily)}/day, ${campaign.countries.join(', ')}, ${campaign.ad.headlines.length} headlines, ${campaign.keywords.length} keyword(s). Google reports it ${status ?? 'unreadable'}; switch it on when you're ready.`,
+      campaignId,
+      name: fullName,
+      warn: campaign.eu || !!pol.level,
+      policy: pol,
+      ...(campaign.eu ? { note: 'Targets an EU country: Meta does not allow social-issue ads there, and Google asks about EU political ads.' } : {}),
+      google: trim(r.json),
+    };
+  },
+
+  /** A new responsive search ad in a campaign's ad group. On a running live campaign it goes out at once, so it needs the same confirmation as switching on. */
+  async addAd(cid, { id, confirm, ...input }) {
+    const { errors, ad } = checkAd(input);
+    if (errors.length) return { ok: false, httpStatus: 400, summary: `Not sent to Google: ${errors.join(' ')}`, errors };
+    const pol = googlePolicy(ad, []);
+    if (!pol.ok) return policyRefusal(pol);
+    await guardWrites(cid);
+    const g = await search(cid, `SELECT ad_group.resource_name, ad_group.name, ad_group.status, campaign.status FROM ad_group WHERE campaign.id = ${Number(id)} AND ad_group.status != 'REMOVED' AND ad_group.type = 'SEARCH_STANDARD'`);
+    const groups = (g.json.results ?? []).map((x) => ({ rn: x.adGroup.resourceName, name: x.adGroup.name, status: x.adGroup.status, campaignStatus: x.campaign.status }));
+    const group = groups.find((x) => x.status === 'ENABLED') ?? groups[0];
+    if (!group) return { ok: false, httpStatus: 400, summary: `Campaign ${id} has no Search ad group to put an ad in.` };
+    const a = await search(cid, `SELECT ad_group_ad.ad.id FROM ad_group_ad WHERE ad_group_ad.ad_group = ${quote(group.rn)} AND ad_group_ad.status = 'ENABLED' AND ad_group_ad.ad.type = 'RESPONSIVE_SEARCH_AD'`);
+    const enabled = (a.json.results ?? []).length;
+    if (enabled >= LIMITS.rsaPerAdGroup) throw refuse(409, `Ad group "${group.name}" already has ${enabled} active responsive search ads, Google's limit. Pause one first.`);
+    if (LIVE && group.campaignStatus === 'ENABLED') {
+      if (confirm !== `ENABLE ${id}`) throw refuse(409, `Live account: campaign ${id} is running, so a new ad starts spending as soon as Google approves it. Confirm by sending confirm "ENABLE ${id}".`);
+      const spent = await accountSpendThisMonth(cid);
+      if (spent >= cfg.monthlyCap) throw refuse(409, `Live account: ${amt(cid, spent)} already spent this month, which reaches the ${amt(cid, cfg.monthlyCap)} monthly cap.`);
+    }
+    const r = await gads(`customers/${cid}/googleAds:mutate`, { mutateOperations: [adOperation(group.rn, ad)] });
+    const adRn = r.json.mutateOperationResponses?.[0]?.adGroupAdResult?.resourceName;
+    return {
+      ok: r.status === 200 && !!adRn,
+      httpStatus: r.status,
+      summary: r.status === 200 ? `Added an ad with ${ad.headlines.length} headlines to "${group.name}". Google reviews every new ad before it shows.` : `Google refused, so no ad was added: ${errorCodes(r.json).join('; ')}`,
+      ad: adRn,
+      warn: !!pol.level,
+      policy: pol,
       google: trim(r.json),
     };
   },
@@ -754,6 +848,8 @@ const ROUTES = [
   ['GET', /^\/api\/health$/, 'health', () => steps.health()],
   ['POST', /^\/api\/setup$/, 'setup', (cid) => steps.setup(cid)],
   ['GET', /^\/api\/campaigns$/, 'campaigns', (cid) => steps.campaigns(cid)],
+  ['POST', /^\/api\/campaigns\/create$/, 'create-campaign', (cid, m, b) => steps.createCampaign(cid, b)],
+  ['POST', /^\/api\/campaigns\/(\d+)\/ads$/, 'add-ad', (cid, m, b) => steps.addAd(cid, { ...b, id: m[1] })],
   ['POST', /^\/api\/campaigns\/(\d+)\/status$/, 'status', (cid, m, b) => steps.setStatus(cid, { id: m[1], status: b.status, confirm: b.confirm })],
   ['POST', /^\/api\/campaigns\/(\d+)\/budget$/, 'budget', (cid, m, b) => steps.setBudget(cid, { id: m[1], dailyUsd: b.dailyUsd })],
   ['GET', /^\/api\/ads$/, 'ads', (cid) => steps.ads(cid)],
@@ -765,6 +861,13 @@ const ROUTES = [
   ['GET', /^\/api\/keyword-ideas$/, 'keyword-ideas', (cid) => steps.keywordIdeas(cid)],
   ['POST', /^\/api\/cleanup$/, 'cleanup', (cid) => steps.cleanup(cid)],
   ...(gsc?.routes ?? [['GET', /^\/api\/seo\/health$/, 'seo-health', () => ({ ok: false, enabled: true, httpStatus: 200, summary: `Search Console settings problem: ${gscProblem}` })]]),
+  ['POST', /^\/api\/checks\/ad$/, 'check-ad', (cid, m, b) => {
+    const r = policy(b.ad ?? {}, { platform: b.platform === 'meta' ? 'meta' : 'google', countries: Array.isArray(b.countries) ? b.countries : [] });
+    const n = r.findings.length;
+    return { ok: true, httpStatus: 200, policy: r, summary: !n ? 'No policy problems found by the word check.' : `${r.ok ? 'Can be sent' : 'Would be refused'}: ${n} finding${n === 1 ? '' : 's'}.` };
+  }],
+  ...(sitesProblem ? [['POST', /^\/api\/checks\/page$/, 'score-page', () => Promise.reject(Object.assign(new Error(`Site list problem: ${sitesProblem}`), { httpCode: 409 }))]] : pageScorer.routes),
+  ...(adsense?.routes ?? [['GET', /^\/api\/adsense\/health$/, 'adsense-health', () => ({ ok: false, enabled: true, httpStatus: 200, summary: `AdSense settings problem: ${adsenseProblem}` })]]),
   ...(meta?.routes ?? [['GET', /^\/api\/meta\/health$/, 'meta-health', () => ({ ok: !metaProblem, enabled: false, httpStatus: 200, summary: metaProblem ? `Meta is switched on but not set up: ${redact(metaProblem)}` : 'Meta ads are not connected (META_ENABLED is off).' })]]),
 ];
 
@@ -828,6 +931,7 @@ function startCapJob() {
   setInterval(run, cfg.capEveryHours * 3_600_000);
 }
 
+if (adsenseProblem) console.log(`AdSense NOT connected: ${adsenseProblem}`);
 if (gscProblem) console.log(`Search Console NOT connected: ${gscProblem}`);
 else if (gsc) gsc.steps.health().then((h) => console.log(redact(`${h.summary.startsWith("Search Console") ? "" : "Search Console: "}${h.summary}${h.hint ? ` (${h.hint})` : ''}`)));
 if (metaProblem) console.log(`Meta ads NOT connected: ${redact(metaProblem)}`);

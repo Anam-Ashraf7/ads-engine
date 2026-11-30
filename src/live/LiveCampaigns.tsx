@@ -5,8 +5,9 @@ import { Link } from 'react-router-dom';
 import { useApp } from '../state';
 import { Icon } from '../icons';
 import { Act, Card, Modal, Pill } from '../ui';
-import { api, money, type CapEntry, type LiveCampaign } from './api';
+import { api, money, type CapEntry, type LiveCampaign, policyNote } from './api';
 import { useLiveMode } from './mode';
+import { AddAdModal, NewCampaignModal } from './CreateForms';
 
 export function LiveCampaigns() {
   const { toast } = useApp();
@@ -20,6 +21,8 @@ export function LiveCampaigns() {
   const [typed, setTyped] = useState('');
   const [lastCap, setLastCap] = useState<CapEntry | null>(null);
   const [capBusy, setCapBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [adFor, setAdFor] = useState<LiveCampaign | null>(null);
   const maxDaily = health?.caps?.maxDailyBudget ?? 5;
   const fmt = (n: number) => money(n, currency);
 
@@ -95,9 +98,7 @@ export function LiveCampaigns() {
       ) : !list ? (
         <p className="live-off">Loading from Google Ads…</p>
       ) : !list.length ? (
-        <p className="live-off">
-          No campaigns in this account yet. <Link to="/api-check">Run the API check</Link> to create one (paused).
-        </p>
+        <p className="live-off">No campaigns in this account yet. Use “New campaign” below to create one (paused).</p>
       ) : (
         <div className="table-wrap">
           <table className="dense">
@@ -154,7 +155,12 @@ export function LiveCampaigns() {
                       }}
                     >
                       Budget
-                    </Act>
+                    </Act>{' '}
+                    {c.type === 'SEARCH' && c.experimentType === 'BASE' && (
+                      <Act action="startTest" kind="sm" onClick={() => setAdFor(c)}>
+                        Add ad
+                      </Act>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -178,12 +184,40 @@ export function LiveCampaigns() {
           </span>
         )}
         <span className="spacer" />
+        <Act action="startTest" kind="sm primary" onClick={() => setCreating(true)}>
+          New campaign
+        </Act>
         {live && (
           <Act action="setCap" kind="sm" onClick={runCap}>
             {capBusy ? 'Checking…' : 'Run cap check now'}
           </Act>
         )}
       </div>
+      {creating && (
+        <NewCampaignModal
+          maxDaily={maxDaily}
+          currency={currency}
+          onClose={() => setCreating(false)}
+          onDone={async (r) => {
+            setCreating(false);
+            toast(`Google Ads: ${r.summary}${policyNote(r)}`);
+            await load();
+          }}
+        />
+      )}
+      {adFor && (
+        <AddAdModal
+          campaign={adFor}
+          live={live}
+          running={adFor.status === 'ENABLED'}
+          onClose={() => setAdFor(null)}
+          onDone={async (r) => {
+            setAdFor(null);
+            toast(`Google Ads: ${r.summary}${policyNote(r)}`);
+            await load();
+          }}
+        />
+      )}
       {budgetFor && (
         <Modal
           title={`Daily budget · ${budgetFor.name}`}
