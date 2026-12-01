@@ -27,7 +27,8 @@ import { ACCESS_ROUTES, createAccess } from './access.mjs';
 import { createMeta, metaConfig } from './meta.mjs';
 import { createGsc, gscConfig } from './gsc.mjs';
 import { adsenseConfig, createAdsense, readSites } from './adsense.mjs';
-import { checkAdPolicy } from './policy-check.mjs';
+import { checkAdPolicyAI } from './policy-ai.mjs';
+import { createJev, jevConfig } from './jev.mjs';
 import { createPageScorer } from './page-scorer.mjs';
 import { adOperation, campaignOperations, checkAd, checkCampaign, LIMITS } from './gads-create.mjs';
 
@@ -127,7 +128,11 @@ try {
 }
 const ourDomains = () => SITES.map((s) => s.domain);
 /** Policy check for ad text (server/policy-check.mjs): every Google and Meta ad passes it before it is sent. */
-const policy = (ad, ctx) => checkAdPolicy(ad, { ...ctx, ourDomains: ourDomains() });
+// Word check, plus Jev's second opinion when TYPESAFE_API_KEY is set (server/policy-ai.mjs). Async.
+const jev = createJev(jevConfig(process.env));
+if (jev.cfg.key) SECRETS.push(jev.cfg.key);
+console.log(jev.enabled ? `AI policy check: on (Jev ${jev.cfg.model}).` : 'AI policy check: off (no TYPESAFE_API_KEY). The word check works alone.');
+const policy = (ad, ctx) => checkAdPolicyAI(ad, { ...ctx, ourDomains: ourDomains() }, jev);
 const pageScorer = createPageScorer({ sites: SITES });
 
 let meta = null;
@@ -449,7 +454,7 @@ const steps = {
   async createCampaign(cid, body) {
     const { errors, campaign } = checkCampaign(body, { maxDaily: cfg.maxDaily });
     if (errors.length) return { ok: false, httpStatus: 400, summary: `Not sent to Google: ${errors.join(' ')}`, errors };
-    const pol = googlePolicy(campaign.ad, campaign.countries);
+    const pol = await googlePolicy(campaign.ad, campaign.countries);
     if (!pol.ok) return policyRefusal(pol);
     await guardWrites(cid);
     const { fullName, mutateOperations } = campaignOperations(cid, campaign, { prefix: PREFIX, stamp: stamp() });
@@ -479,7 +484,7 @@ const steps = {
   async addAd(cid, { id, confirm, ...input }) {
     const { errors, ad } = checkAd(input);
     if (errors.length) return { ok: false, httpStatus: 400, summary: `Not sent to Google: ${errors.join(' ')}`, errors };
-    const pol = googlePolicy(ad, []);
+    const pol = await googlePolicy(ad, []);
     if (!pol.ok) return policyRefusal(pol);
     await guardWrites(cid);
     const g = await search(cid, `SELECT ad_group.resource_name, ad_group.name, ad_group.status, campaign.status FROM ad_group WHERE campaign.id = ${Number(id)} AND ad_group.status != 'REMOVED' AND ad_group.type = 'SEARCH_STANDARD'`);
@@ -886,10 +891,10 @@ const ROUTES = [
   ['GET', /^\/api\/keyword-ideas$/, 'keyword-ideas', (cid) => steps.keywordIdeas(cid)],
   ['POST', /^\/api\/cleanup$/, 'cleanup', (cid) => steps.cleanup(cid)],
   ...(gsc?.routes ?? [['GET', /^\/api\/seo\/health$/, 'seo-health', () => ({ ok: false, enabled: true, httpStatus: 200, summary: `Search Console settings problem: ${gscProblem}` })]]),
-  ['POST', /^\/api\/checks\/ad$/, 'check-ad', (cid, m, b) => {
-    const r = policy(b.ad ?? {}, { platform: b.platform === 'meta' ? 'meta' : 'google', countries: Array.isArray(b.countries) ? b.countries : [] });
+  ['POST', /^\/api\/checks\/ad$/, 'check-ad', async (cid, m, b) => {
+    const r = await policy(b.ad ?? {}, { platform: b.platform === 'meta' ? 'meta' : 'google', countries: Array.isArray(b.countries) ? b.countries : [] });
     const n = r.findings.length;
-    return { ok: true, httpStatus: 200, policy: r, summary: !n ? 'No policy problems found by the word check.' : `${r.ok ? 'Can be sent' : 'Would be refused'}: ${n} finding${n === 1 ? '' : 's'}.` };
+    return { ok: true, httpStatus: 200, policy: r, summary: !n ? `No policy problems found by the word check${r.ai?.used ? ' or the AI check' : ''}.` : `${r.ok ? 'Can be sent' : 'Would be refused'}: ${n} finding${n === 1 ? '' : 's'}.` };
   }],
   ...(sitesProblem ? [['POST', /^\/api\/checks\/page$/, 'score-page', () => Promise.reject(Object.assign(new Error(`Site list problem: ${sitesProblem}`), { httpCode: 409 }))]] : pageScorer.routes),
   ...(adsense?.routes ?? [['GET', /^\/api\/adsense\/health$/, 'adsense-health', () => ({ ok: false, enabled: true, httpStatus: 200, summary: `AdSense settings problem: ${adsenseProblem}` })]]),

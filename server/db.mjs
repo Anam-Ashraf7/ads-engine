@@ -56,6 +56,10 @@ export const SCHEMA = [
      detail jsonb
    )`,
   `create index if not exists audit_at on audit_log(at desc)`,
+  `create table if not exists settings (
+     key text primary key,                   -- e.g. install_id: random per database, part of every login cookie
+     value text not null
+   )`,
 ];
 
 /** Strips sslmode from a URL: node-postgres reads it in its own way, and we set SSL explicitly below. */

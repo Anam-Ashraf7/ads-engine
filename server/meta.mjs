@@ -367,7 +367,7 @@ export function createMeta({ cfg, token, appSecretProof = null, fetchImpl = fetc
       const pageId = c.pageId || cfg.pageId;
       if (!pageId) errors.push('No Facebook Page: every Meta ad runs from a Page. Set META_PAGE_ID on the server.');
       if (errors.length) return { ok: false, httpStatus: 400, summary: `Not sent to Meta: ${errors.join(' ')}`, errors, warnings };
-      const pol = policyOf(c.ad, c.countries);
+      const pol = await policyOf(c.ad, c.countries);
       if (pol && !pol.ok) return policyRefusal(pol, warnings);
       const account = await readAccount(id);
       const minor = toMinor(c.daily, account.currency);
@@ -413,7 +413,7 @@ export function createMeta({ cfg, token, appSecretProof = null, fetchImpl = fetc
       const sets = (await graphAll(`${campaignId}/adsets`, { fields: 'id,name,status,targeting' })).filter((s) => s.status === 'ACTIVE' || s.status === 'PAUSED');
       const set = sets.find((s) => s.status === 'ACTIVE') ?? sets[0];
       if (!set) return { ok: false, httpStatus: 400, summary: `Campaign ${campaignId} has no ad set to put an ad in.` };
-      const pol = policyOf(ad, set.targeting?.geo_locations?.countries ?? []);
+      const pol = await policyOf(ad, set.targeting?.geo_locations?.countries ?? []);
       if (pol && !pol.ok) return policyRefusal(pol, warnings);
       const running = c.status === 'ACTIVE' && set.status === 'ACTIVE';
       if (running) {

@@ -210,6 +210,8 @@ export interface PolicyResult {
   ok: boolean;
   level: 'block' | 'review' | 'warn' | null;
   findings: PolicyFinding[];
+  /** The AI second opinion (server/policy-ai.mjs). used: false when it is off or failed; the word check then stands alone. */
+  ai?: { used: boolean; reason?: string; error?: string; model?: string; costUsd?: number };
 }
 export interface PageScore extends StepResult {
   verdict?: 'ok' | 'warn' | 'fail';

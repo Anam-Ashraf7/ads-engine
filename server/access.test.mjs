@@ -201,3 +201,16 @@ test('a request from another site is refused before anything else', async () => 
   await access.gate(req, { writeHead: (c) => (code = c), end: () => {} }, new URL('/api/campaigns/1/status', 'http://x'));
   assert.equal(code, 403);
 });
+
+test('a wiped or new database never accepts a cookie made for an older one', async () => {
+  const a = await setup();
+  const cookie = await loginCookie(a.access, 'admin', 'owner-password-1');
+  assert.equal((await callGate(a.access, 'GET', '/api/campaigns', null, cookie)).through, true);
+  // Same secret, same person number (1), same session version: only the database is new.
+  const b = await setup();
+  assert.equal((await callGate(b.access, 'GET', '/api/campaigns', null, cookie)).code, 401);
+  // A restart on the SAME database keeps people logged in.
+  const again = createAccess({ db: a.db, secret: SECRET, secure: false, loginRequired: true });
+  await again.bootstrap({ name: 'Admin', password: 'owner-password-1' });
+  assert.equal((await callGate(again, 'GET', '/api/campaigns', null, cookie)).through, true);
+});

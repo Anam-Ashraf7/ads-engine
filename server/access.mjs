@@ -127,7 +127,10 @@ export async function classify(route, { method, body = {}, match = [], account }
  */
 export function createAccess({ db, secret, secure, loginRequired, now = () => Date.now(), log = () => {} }) {
   const flags = `Path=/; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
-  const sign = (pid, ver, exp) => createHmac('sha256', secret || 'local-only').update(`${pid}.${ver}.${exp}`).digest('base64url');
+  // installId: random, made once per database (bootstrap). It is part of every cookie's signature, so a new or wiped
+  // database (PGlite on Render) can never accept a cookie made for an older one, where person 2 may have been someone else.
+  let installId = '';
+  const sign = (pid, ver, exp) => createHmac('sha256', secret || 'local-only').update(`${installId}.${pid}.${ver}.${exp}`).digest('base64url');
   const cache = new Map();
   let fails = [];
   const forget = (pid) => (pid == null ? cache.clear() : cache.delete(Number(pid)));
@@ -152,6 +155,8 @@ export function createAccess({ db, secret, secure, loginRequired, now = () => Da
 
   /** First start: makes sure someone can log in. With a password set: that name becomes an owner. Without: "local". */
   async function bootstrap({ name, password }) {
+    await db.query(`insert into settings (key, value) values ('install_id', $1) on conflict (key) do nothing`, [randomBytes(16).toString('hex')]);
+    installId = (await db.query(`select value from settings where key = 'install_id'`)).rows[0].value;
     if (!loginRequired) {
       await db.query(`insert into people (name, display_name, role, created_by) values ('local', 'This computer', 'owner', 'start-up') on conflict (name) do nothing`);
       return;

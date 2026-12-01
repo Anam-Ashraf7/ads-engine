@@ -48,6 +48,10 @@ One web service runs both the dashboard and the API (`render.yaml`). `npm run lo
 - **Database:** `DATABASE_URL` (Postgres). For Supabase use the **Shared pooler, session mode** string from the Connect dialog (port 5432, works over IPv4, which Render needs). Optional: `DATABASE_CA` (Supabase root certificate, to verify the server), `DATABASE_SSL=off` (only for a database on the same machine). Without `DATABASE_URL` the server uses a built-in database (PGlite) that Render **wipes on every deploy**. See [docs/approvals.md](docs/approvals.md).
 - **Live mode needs a paid instance:** free instances sleep after 15 minutes with no visitors, and the spending cap doesn't run while asleep. Logs in `server/logs` are lost on restart without a persistent disk.
 
+## AI policy check (Jev, built, off until a key is set)
+
+A second opinion from Jev (TypeSafe AI) on the word check's findings: it can lower a false alarm one step or flag a miss for a person, never pass or block an ad alone. Set `TYPESAFE_API_KEY` to switch it on. See [docs/policy-ai.md](docs/policy-ai.md). Tests: `npm run test:policy-ai`.
+
 ## People and approvals (on)
 
 Named people, fixed roles, and anything that can spend money needs a second person, or an owner typing a phrase. The server enforces it; the screens only show it. How and why: [docs/approvals.md](docs/approvals.md). Tests: `npm run test:access`.

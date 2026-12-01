@@ -1,7 +1,7 @@
 # Policy check: how it works
 
 Code: `server/policy-check.mjs` (rules), `server/policy-words.mjs` (word lists). Tests: `npm run test:policy`.
-Last updated: 30 Nov 2026.
+Last updated: 1 Dec 2026. The AI second opinion (Jev) that fixes some known issues below: [policy-ai.md](policy-ai.md).
 
 ## 1. The problem, from first principles
 

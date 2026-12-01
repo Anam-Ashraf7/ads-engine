@@ -51,6 +51,7 @@ When an approval runs, the server adds the live-mode safety check itself (`confi
 - **Adding a person:** an admin types a login name and picks a role. The server makes a **one-time setup link** (works once, for 72 hours). The admin sends it privately, and the person picks their own password (12+ characters). Nobody else ever sees it.
 - **Passwords** are stored as scrypt hashes (Node's built-in, salted). The real password is never stored.
 - **Session cookie:** `HttpOnly`, `SameSite=Strict`, `Secure` on Render. It is signed with `AE_SESSION_SECRET`, so it can't be faked.
+- **One database, one key:** every database gets a random install ID on first start, and it is part of every cookie's signature. A new or wiped database (the built-in one on Render is wiped on each deploy) refuses all older cookies. Without this, an old cookie for person number 2 could have opened the account of a *different* new person number 2. Found while testing on 1 Dec, fixed and tested the same day.
 - **Logout everywhere:** changing someone's role, switching them off or resetting their password bumps a counter. Every old cookie stops working at once.
 - **Too many wrong passwords:** 30 wrong tries within 15 minutes (counted across everyone) pause all logins until the oldest try is 15 minutes old.
 - **Requests from other sites** are refused (Origin check), so a bad web page can't click buttons for you.
@@ -80,7 +81,7 @@ Supabase free plan (from their docs, 1 Dec 2026): 500 MB database, 2 free projec
 
 ## Tested (1 Dec 2026)
 
-- 12 automated tests: password hashing, classifying every action, login and logout-everywhere, setup links (once, 72 h), viewer/operator limits, approve by someone else, own-approval refused, reject, cancel, 24 h expiry, owner phrase (wrong amount refused), people rules, log entries, no-password laptop mode, other-site requests refused.
+- 13 automated tests (the 13th: a cookie from an old database is refused by a new one; it fails without the fix): password hashing, classifying every action, login and logout-everywhere, setup links (once, 72 h), viewer/operator limits, approve by someone else, own-approval refused, reject, cancel, 24 h expiry, owner phrase (wrong amount refused), people rules, log entries, no-password laptop mode, other-site requests refused.
 - Real server over HTTP: login, add person, setup link, operator switch-on → 202 waiting, owner → 428 phrase, approvals list, logout.
 - In the browser, against the Google Ads **test account**:
   - Otto (operator) asked to switch a campaign on, and it waited. Pause ran at once. Cleanup was refused.

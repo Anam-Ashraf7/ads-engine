@@ -3,7 +3,7 @@
 // runs on every create, so this card is for trying text out before writing it into a campaign.
 import { useState } from 'react';
 import { Card, Pill } from '../ui';
-import { checksApi, type PageScore, type PolicyFinding, type StepResult } from './api';
+import { checksApi, type PageScore, type PolicyFinding, type PolicyResult, type StepResult } from './api';
 
 const TONE: Record<string, string> = { block: 'danger', fail: 'danger', review: 'warn', warn: 'warn', info: 'info', ok: 'ok' };
 const LABEL: Record<string, string> = { block: 'Blocks', fail: 'Fails', review: 'Person checks', warn: 'Note', info: 'Info' };
@@ -53,7 +53,7 @@ export function PolicyChecks() {
     setPage(await checksApi.page(pageUrl.trim()));
     setBusy(null);
   };
-  const pol = adResult?.policy as { ok: boolean; findings: PolicyFinding[] } | undefined;
+  const pol = adResult?.policy as PolicyResult | undefined;
 
   return (
     <Card title="Ad and page checks" extra={<span className="small muted">word rules from Google and Meta policy pages · a first pass, not a guarantee</span>} className="checks-card">
@@ -88,6 +88,13 @@ export function PolicyChecks() {
             <div className="check-result">
               <Pill tone={!pol.ok ? 'danger' : pol.findings.length ? 'warn' : 'ok'}>{!pol.ok ? 'Would be refused' : pol.findings.length ? 'Can be sent, look first' : 'No problems found'}</Pill>
               <Findings list={pol.findings} />
+              <p className="small muted">
+                {pol.ai?.used
+                  ? `Checked by the word rules and the AI check (${pol.ai.model}).`
+                  : pol.ai?.reason === 'off' || !pol.ai
+                    ? 'Checked by the word rules only. The AI check is off (no TypeSafe key yet).'
+                    : `Checked by the word rules only. The AI check failed: ${pol.ai.error ?? pol.ai.reason}`}
+              </p>
             </div>
           )}
         </div>
