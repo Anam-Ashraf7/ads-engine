@@ -52,6 +52,13 @@ export const setAccount = (id: string | null) => {
   account = id;
 };
 
+// The type-to-confirm box for owners. OwnerConfirmHost registers it; null until then.
+export type PhraseAsk = (q: { phrase: string; summary: string }) => Promise<string | null>;
+let askPhrase: PhraseAsk | null = null;
+export const setPhraseAsk = (f: PhraseAsk | null) => {
+  askPhrase = f;
+};
+
 /** Calls the server. A dead server or proxy error comes back as a failed step, never a thrown error. */
 export async function call(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>): Promise<StepResult> {
   const t0 = performance.now();
@@ -67,6 +74,12 @@ export async function call(method: 'GET' | 'POST', path: string, body?: Record<s
     try {
       const out = JSON.parse(text) as StepResult;
       if (out.signedOut) sessionEnded();
+      // Owner, money action: the server wants the exact phrase typed. Ask, then send the same request again with it.
+      if (out.needsConfirm && method === 'POST' && askPhrase) {
+        const typed = await askPhrase({ phrase: String(out.phrase ?? ''), summary: out.summary });
+        if (typed) return call(method, path, { ...(body ?? {}), ownerConfirm: typed });
+        return { ...out, summary: 'Not done: you cancelled.' };
+      }
       return out;
     } catch {
       return offline(path, t0, `The Google Ads server isn't answering (HTTP ${r.status}). Start it with "npm run dev:live".`);
@@ -213,3 +226,43 @@ export function policyNote(r: StepResult): string {
   const review = pol?.findings.filter((f) => f.level === 'review') ?? [];
   return review.length ? ` · Policy check: ${review.length} thing${review.length > 1 ? 's' : ''} for a person to check (${review.map((f) => f.rule).join(', ')}).` : '';
 }
+
+// ---------- people and approvals (server/access.mjs) ----------
+export type ServerRole = 'viewer' | 'operator' | 'manager' | 'admin' | 'owner';
+export const SERVER_ROLES: ServerRole[] = ['viewer', 'operator', 'manager', 'admin', 'owner'];
+export interface Person {
+  id: number;
+  name: string;
+  displayName: string;
+  role: ServerRole;
+}
+export interface PersonRow extends Person {
+  active: boolean;
+  hasPassword: boolean;
+  setupPending: boolean;
+  createdAt: string;
+  createdBy: string | null;
+}
+export interface Approval {
+  id: number;
+  action: string;
+  summary: string;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'done' | 'failed';
+  requestedAt: string;
+  expiresAt: string;
+  decidedAt: string | null;
+  note: string | null;
+  result: { ok: boolean; summary: string } | null;
+  requestedById: number;
+  requestedBy: string;
+  decidedBy: string | null;
+}
+export const accessApi = {
+  people: () => call('GET', '/people') as Promise<StepResult & { people?: PersonRow[] }>,
+  add: (name: string, role: ServerRole, displayName?: string) => call('POST', '/people', { name, role, displayName }) as Promise<StepResult & { setupLink?: string }>,
+  change: (id: number, change: { role?: ServerRole; active?: boolean }) => call('POST', `/people/${id}`, change),
+  reset: (id: number) => call('POST', `/people/${id}/reset`) as Promise<StepResult & { setupLink?: string }>,
+  approvals: (all = false) => call('GET', `/approvals${all ? '?status=all' : ''}`) as Promise<StepResult & { approvals?: Approval[]; canApprove?: boolean; me?: number }>,
+  decide: (id: number, verdict: 'approve' | 'reject', note?: string) => call('POST', `/approvals/${id}/${verdict}`, { note }),
+  cancel: (id: number) => call('POST', `/approvals/${id}/cancel`),
+};

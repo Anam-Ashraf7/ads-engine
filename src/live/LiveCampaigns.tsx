@@ -42,7 +42,7 @@ export function LiveCampaigns() {
   const act = async (c: LiveCampaign, run: () => ReturnType<typeof api.setStatus>) => {
     setBusy(c.id);
     const r = await run();
-    toast(r.ok ? `Google Ads: ${r.summary}` : `${r.refused ? 'Refused' : 'Google Ads refused'}: ${r.summary}`);
+    toast(r.pending ? String(r.summary) : r.ok ? `Google Ads: ${r.summary}` : `${r.refused ? 'Refused' : 'Google Ads refused'}: ${r.summary}`);
     await load();
     setBusy(null);
   };

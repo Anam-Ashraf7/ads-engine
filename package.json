@@ -19,11 +19,14 @@
     "test:meta-create": "node --test server/meta-create.test.mjs",
     "test:adsense": "node --test server/adsense.test.mjs",
     "test:policy": "node --test server/policy-check.test.mjs",
-    "test:page": "node --test server/page-scorer.test.mjs"
+    "test:page": "node --test server/page-scorer.test.mjs",
+    "test:access": "node --test server/access.test.mjs"
   },
   "dependencies": {
+    "@electric-sql/pglite": "0.5.16",
     "@fontsource-variable/archivo": "^5.2.5",
     "@fontsource-variable/inter": "^5.2.5",
+    "pg": "8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.4"

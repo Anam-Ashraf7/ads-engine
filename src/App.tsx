@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { ROLES, useApp, type Role } from './state';
+import { useApp } from './state';
 import { LAST_DAY, openAlerts, sites } from './data/mock';
 import { approvalsWaiting } from './data/meta';
 import { longDate } from './format';
@@ -16,6 +16,7 @@ import { Modal } from './ui';
 import { signOut } from './Login';
 import { CampaignDetailPage } from './pages/CampaignDetail';
 import { SeoPage, SeoSitePage } from './pages/SeoPage';
+import { ApprovalsPage, OwnerConfirmHost, PeoplePage, useWaitingCount } from './pages/AccessPages';
 
 const CRITICAL = openAlerts.filter((a) => a.severity === 'Critical').length;
 
@@ -28,7 +29,7 @@ const NAV: { to: string; label: string; icon: ReactNode; count?: number; end?: b
 ];
 
 function TopBar() {
-  const { role, setRole, range, setRange, globalPause, setGlobalPause, can, needs, toast } = useApp();
+  const { me, role, range, setRange, globalPause, setGlobalPause, can, needs, toast } = useApp();
   const [confirm, setConfirm] = useState(false);
   return (
     <>
@@ -55,14 +56,9 @@ function TopBar() {
             </button>
           ))}
         </div>
-        <label className="filter" title="Switch role to see which buttons each role can use">
-          <span>Role</span>
-          <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            {ROLES.map((r) => (
-              <option key={r}>{r}</option>
-            ))}
-          </select>
-        </label>
+        <span className="small" title="Your role is set by an admin on the People page">
+          {me ? me.displayName : 'Sample data'} · <b>{role}</b>
+        </span>
         {!globalPause && (
           can('globalPause') ? (
             <button className="btn danger" title="Pause every campaign on every site" onClick={() => setConfirm(true)}>
@@ -103,8 +99,12 @@ export function App() {
   const { pathname } = useLocation();
   const { overrides } = useApp();
   const metaWaiting = approvalsWaiting(overrides).length;
+  const waiting = useWaitingCount();
+  const { role } = useApp();
+  const canManagePeople = role === 'Admin' || role === 'Owner';
   return (
     <LiveModeProvider>
+    <OwnerConfirmHost />
     <div className="shell">
       <nav className="side" aria-label="Main">
         <div className="brand">
@@ -129,6 +129,21 @@ export function App() {
               {n.test && <span className="nav-tag">Test</span>}
             </NavLink>
           ))}
+          <NavLink to="/approvals" className={({ isActive }) => `nav${isActive ? ' active' : ''}`}>
+            {Icon.check()}
+            Approvals
+            {!!waiting && (
+              <span className="count" title={`${waiting} waiting for approval`}>
+                {waiting}
+              </span>
+            )}
+          </NavLink>
+          {canManagePeople && (
+            <NavLink to="/people" className={({ isActive }) => `nav${isActive ? ' active' : ''}`}>
+              {Icon.lock()}
+              People
+            </NavLink>
+          )}
         </div>
         <div className="side-foot">Prototype for discussion. Sites, sponsors and numbers are made up; buttons change nothing real, except on API check, the live Google Ads card on Campaigns, and Search Console on SEO once connected. Meta is sample data.</div>
       </nav>
@@ -145,6 +160,8 @@ export function App() {
             <Route path="/seo/:id" element={<SeoSitePage />} />
             <Route path="/sponsors" element={<SponsorsPage />} />
             <Route path="/api-check" element={<ApiCheckPage />} />
+            <Route path="/approvals" element={<ApprovalsPage />} />
+            <Route path="/people" element={<PeoplePage />} />
             <Route path="*" element={<div className="card">Page not found.</div>} />
           </Routes>
         </main>

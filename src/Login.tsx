@@ -3,6 +3,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { BrandMark } from './icons';
+import type { Person } from './live/api';
+import { useApp } from './state';
 
 const KEY = 'ae.signedIn';
 
@@ -39,13 +41,14 @@ export function sessionEnded() {
   if (location.pathname !== '/login') location.assign('/login');
 }
 
-async function askSession(): Promise<boolean> {
+async function askSession(): Promise<{ on: boolean; person: Person | null }> {
   try {
     const r = await fetch('/api/session');
-    return !!(await r.json()).signedIn;
+    const out = await r.json();
+    return { on: !!out.signedIn, person: out.person ?? null };
   } catch {
     // Vite with no API server behind it, showing sample data only. A built site never takes this path.
-    return import.meta.env.DEV;
+    return { on: import.meta.env.DEV, person: null };
   }
 }
 
@@ -56,14 +59,17 @@ export function LoginGate({ children }: { children: ReactNode }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const { setMe } = useApp();
 
   useEffect(() => {
-    askSession().then((on) => {
+    askSession().then(({ on, person }) => {
       remember(on);
+      setMe(person);
       // The note was out of date: the session ran out, so "/" goes back to the public home page.
       if (!on && location.pathname === '/') location.reload();
       else setSignedIn(on);
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (signedIn === null) return null;
@@ -78,6 +84,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
       const out = await r.json();
       if (r.ok && out.ok) {
         remember(true);
+        setMe((await askSession()).person);
         setSignedIn(true);
       } else {
         setError(out.summary ?? 'Could not log in.');
@@ -112,6 +119,65 @@ export function LoginGate({ children }: { children: ReactNode }) {
         <button className="btn primary login-submit" type="submit" disabled={sending}>
           {sending ? 'Logging in…' : 'Log in'}
         </button>
+      </form>
+    </main>
+  );
+}
+
+/** /setup#token=… — a new person (or one whose password was reset) picks their password. The token is in the
+ *  part after #, which browsers never send to any server, so it doesn't land in logs. */
+export function SetupPage() {
+  const token = new URLSearchParams(location.hash.slice(1)).get('token') ?? '';
+  const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [sending, setSending] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (password !== again) return setMsg({ ok: false, text: 'The two passwords are not the same.' });
+    setSending(true);
+    try {
+      const r = await fetch('/api/setup-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, password }) });
+      const out = await r.json();
+      setMsg({ ok: !!out.ok, text: out.summary ?? (out.ok ? 'Done.' : 'Could not set the password.') });
+      if (out.ok) history.replaceState(null, '', '/setup'); // the link is used up; drop it from the address bar
+    } catch {
+      setMsg({ ok: false, text: "Can't reach the server. Try again in a minute." });
+    }
+    setSending(false);
+  };
+  return (
+    <main className="login-page">
+      <form className="login-card" onSubmit={submit}>
+        <div className="login-brand">
+          <BrandMark />
+          <span>Ads engine</span>
+        </div>
+        <h1>Set your password</h1>
+        {!token && !msg?.ok ? (
+          <p className="login-error" role="alert">This link is missing its code. Ask an admin for a new setup link.</p>
+        ) : msg?.ok ? (
+          <>
+            <p role="status">{msg.text}</p>
+            <a className="btn primary login-submit" href="/login">Go to log in</a>
+          </>
+        ) : (
+          <>
+            <p className="small muted">At least 12 characters. A short sentence is easy to remember and hard to guess.</p>
+            <label>
+              New password
+              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={12} autoFocus required />
+            </label>
+            <label>
+              Same password again
+              <input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" minLength={12} required />
+            </label>
+            {msg && <p className="login-error" role="alert">{msg.text}</p>}
+            <button className="btn primary login-submit" type="submit" disabled={sending}>
+              {sending ? 'Saving…' : 'Save password'}
+            </button>
+          </>
+        )}
       </form>
     </main>
   );

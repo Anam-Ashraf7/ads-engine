@@ -1,9 +1,11 @@
-// PROTOTYPE: shared app state (role, date range, in-memory changes, toasts). Nothing is saved.
+// Shared app state: who is logged in (from the server), date range, in-memory mockup changes, toasts.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { SiteState } from './data/mock';
+import type { Person, ServerRole } from './live/api';
 
-export type Role = 'Viewer' | 'Operator' | 'Manager' | 'Admin';
-export const ROLES: Role[] = ['Viewer', 'Operator', 'Manager', 'Admin'];
+export type Role = 'Viewer' | 'Operator' | 'Manager' | 'Admin' | 'Owner';
+export const ROLES: Role[] = ['Viewer', 'Operator', 'Manager', 'Admin', 'Owner'];
+export const roleOf = (r: ServerRole): Role => (r[0].toUpperCase() + r.slice(1)) as Role;
 
 export type Action =
   | 'pauseCampaign'
@@ -31,7 +33,7 @@ const MIN_ROLE: Record<Action, Role> = {
   reserveSpot: 'Operator',
   globalPause: 'Admin',
 };
-export const DISCOUNT_LIMIT: Record<Role, number> = { Viewer: 0, Operator: 10, Manager: 25, Admin: 100 };
+export const DISCOUNT_LIMIT: Record<Role, number> = { Viewer: 0, Operator: 10, Manager: 25, Admin: 100, Owner: 100 };
 
 /** A change made in this session, shown at the top of the site's activity log. */
 export interface SessionChange {
@@ -46,8 +48,10 @@ interface Toast {
 }
 
 interface AppState {
+  /** The logged-in person. Null only in Vite with no server (sample data), where you act as an owner. */
+  me: Person | null;
+  setMe: (p: Person | null) => void;
   role: Role;
-  setRole: (r: Role) => void;
   can: (a: Action) => boolean;
   needs: (a: Action) => string;
   range: number;
@@ -64,17 +68,9 @@ interface AppState {
 const Ctx = createContext<AppState>(null!);
 export const useApp = () => useContext(Ctx);
 
-function savedRole(): Role {
-  try {
-    const r = localStorage.getItem('ae.role') as Role | null;
-    return r && ROLES.includes(r) ? r : 'Manager';
-  } catch {
-    return 'Manager';
-  }
-}
-
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [role, setRole] = useState<Role>(savedRole);
+  const [me, setMe] = useState<Person | null>(null);
+  const role: Role = me ? roleOf(me.role) : 'Owner';
   useEffect(() => {
     document.documentElement.dataset.skin = 'standard';
   }, []);
@@ -92,13 +88,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(
     () => ({
+      me,
+      setMe,
       role,
-      setRole: (r) => {
-        setRole(r);
-        try {
-          localStorage.setItem('ae.role', r);
-        } catch {}
-      },
       can: (a) => ROLES.indexOf(role) >= ROLES.indexOf(MIN_ROLE[a]),
       needs: (a) => `Needs the ${MIN_ROLE[a]} role`,
       range,
@@ -115,7 +107,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       siteState: (id, base) => (overrides[`site:${id}`] as SiteState) ?? base,
       toast,
     }),
-    [role, range, globalPause, overrides, changes, toast],
+    [me, role, range, globalPause, overrides, changes, toast],
   );
 
   return (

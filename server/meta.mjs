@@ -331,6 +331,15 @@ export function createMeta({ cfg, token, appSecretProof = null, fetchImpl = fetc
     },
 
     /** Changes a daily budget where it lives: on the campaign, or on its one ad set. Several ad sets or a lifetime budget are refused. */
+    /** Current daily budget (campaign, or the sum of its ad sets), in the account currency; null when unknown. */
+    async dailyOf(campaignId) {
+      const c = await ownedCampaign(campaignId);
+      const account = await readAccount(digits(c.account_id));
+      if (Number(c.daily_budget) > 0) return fromMinor(c.daily_budget, account.currency);
+      const sets = (await graphAll(`${campaignId}/adsets`, { fields: 'daily_budget' })).filter((s) => Number(s.daily_budget) > 0);
+      return sets.length ? sets.reduce((sum, s) => sum + fromMinor(s.daily_budget, account.currency), 0) : null;
+    },
+
     async setBudget(campaignId, { daily } = {}) {
       const c = await ownedCampaign(campaignId);
       const account = await readAccount(digits(c.account_id));

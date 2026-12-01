@@ -44,8 +44,13 @@ One web service runs both the dashboard and the API (`render.yaml`). `npm run lo
 - **Build:** `npm ci --include=dev && npm run build`. **Start:** `node server/gads-server.mjs`. **Root Directory:** empty.
 - **Environment variables:** `NODE_VERSION=22`, `AE_ENV_FILE=/etc/secrets/server.env`, `AE_LOGIN_PASSWORD` (12+ characters), `AE_SESSION_SECRET` (32+ random characters). The server refuses to start on Render without the last two.
 - **Secret files:** `server.env` (settings from `server/.env.example`, with `CLIENT_FILE=/etc/secrets/client.json` and `TOKEN_FILE=/etc/secrets/refresh-token`), `client.json`, `refresh-token`.
-- **Login:** the name is `admin` (`AE_LOGIN_NAME` changes it). The server checks the password and every `/api` route needs its cookie. Locally, with no password set, there is no login.
+- **Login:** each person has their own name and password. On first start, `admin` (`AE_LOGIN_NAME` changes it) is made an **owner** with the `AE_LOGIN_PASSWORD` password. Add everyone else on the People page. Locally, with no password set, there is no login and you act as an owner.
+- **Database:** `DATABASE_URL` (Postgres). For Supabase use the **Shared pooler, session mode** string from the Connect dialog (port 5432, works over IPv4, which Render needs). Optional: `DATABASE_CA` (Supabase root certificate, to verify the server), `DATABASE_SSL=off` (only for a database on the same machine). Without `DATABASE_URL` the server uses a built-in database (PGlite) that Render **wipes on every deploy**. See [docs/approvals.md](docs/approvals.md).
 - **Live mode needs a paid instance:** free instances sleep after 15 minutes with no visitors, and the spending cap doesn't run while asleep. Logs in `server/logs` are lost on restart without a persistent disk.
+
+## People and approvals (on)
+
+Named people, fixed roles, and anything that can spend money needs a second person, or an owner typing a phrase. The server enforces it; the screens only show it. How and why: [docs/approvals.md](docs/approvals.md). Tests: `npm run test:access`.
 
 ## Switching to a real account (live mode)
 

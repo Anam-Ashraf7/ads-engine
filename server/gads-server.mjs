@@ -21,7 +21,9 @@ import { createServer } from 'node:http';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createGate, hostingConfig, serveDashboard } from './hosting.mjs';
+import { hostingConfig, serveDashboard } from './hosting.mjs';
+import { describeDb, openDb } from './db.mjs';
+import { ACCESS_ROUTES, createAccess } from './access.mjs';
 import { createMeta, metaConfig } from './meta.mjs';
 import { createGsc, gscConfig } from './gsc.mjs';
 import { adsenseConfig, createAdsense, readSites } from './adsense.mjs';
@@ -101,7 +103,11 @@ if (hosting.problem) {
   console.error('Not starting:', hosting.problem);
   process.exit(1);
 }
-const gate = createGate(hosting);
+// People, roles, approvals and the log live in the database (server/db.mjs, server/access.mjs).
+const db = await openDb({ env: process.env });
+console.log(describeDb(db));
+const access = createAccess({ db, secret: hosting.secret, secure: hosting.secure, loginRequired: !!hosting.password, log: (l) => console.log(l) });
+await access.bootstrap({ name: hosting.name, password: hosting.password });
 const client = JSON.parse(readFileSync(cfg.clientFile, 'utf8'));
 const oauth = client.web ?? client.installed;
 const refreshToken = readFileSync(cfg.tokenFile, 'utf8').trim();
@@ -844,7 +850,26 @@ async function capAccount(cid, { monthlyCapUsd, apply, source }) {
 }
 
 // ---------- http ----------
+/** Current daily budgets, so the checkpoint can tell a budget raise (needs approval) from a cut (doesn't). */
+const lookups = {
+  googleDaily: async (cid, id) => (await steps.campaigns(cid)).campaigns?.find((c) => String(c.id) === String(id))?.dailyUsd ?? null,
+  metaDaily: async (id) => (meta ? meta.steps.dailyOf(id) : null),
+};
+
+/** Runs a request a second person approved: the same route, with the body stored when it was asked for. */
+async function executeApproved(a) {
+  const route = ROUTES.find(([m, re, name]) => m === a.method && name === a.route && re.test(a.path));
+  if (!route) return { ok: false, summary: `The ${a.route} action no longer exists on this server.` };
+  const cid = a.account ?? cfg.accounts[0];
+  if (!cfg.accounts.includes(cid)) return { ok: false, summary: `Account ${cid} is no longer on the allowlist.` };
+  const out = await route[3](cid, a.path.match(route[1]), a.body ?? {}, new URL(a.path, 'http://localhost'));
+  console.log(`${new Date().toISOString().slice(11, 19)} approved #${a.id} ${a.method} ${a.path} → ${out.ok ? 'ok' : 'FAILED'}`);
+  return out;
+}
+
 const ROUTES = [
+  ['GET', /^\/api\/system$/, 'system', () => ({ ok: true, httpStatus: 200, summary: describeDb(db), database: { kind: db.kind, kept: db.kept, verified: db.verified } })],
+  ...access.routes((a) => executeApproved(a)),
   ['GET', /^\/api\/health$/, 'health', () => steps.health()],
   ['POST', /^\/api\/setup$/, 'setup', (cid) => steps.setup(cid)],
   ['GET', /^\/api\/campaigns$/, 'campaigns', (cid) => steps.campaigns(cid)],
@@ -879,7 +904,7 @@ function send(res, code, obj) {
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
-  if (await gate(req, res, url)) return;
+  if (await access.gate(req, res, url)) return;
   if (!url.pathname.startsWith('/api/')) return serveDashboard(req, res, url, resolve(HERE, '..', 'dist'));
   const route = ROUTES.find(([m, re]) => m === req.method && re.test(url.pathname));
   if (!route) return send(res, 404, { ok: false, summary: `No such endpoint: ${req.method} ${url.pathname}` });
@@ -896,7 +921,18 @@ const server = createServer(async (req, res) => {
   const t0 = Date.now();
   try {
     const cid = accountFor(url, body);
-    const out = await route[3](cid, url.pathname.match(route[1]), body, url);
+    const match = url.pathname.match(route[1]);
+    // The checkpoint: role, approval by a second person, or an owner's typed phrase (server/access.mjs).
+    if (!ACCESS_ROUTES.has(route[2]) && route[2] !== 'system') {
+      const auth = await access.authorize(req.person, route[2], { method: req.method, body, match, account: cid, path: url.pathname, route: route[2] }, lookups);
+      if (auth.reply) {
+        const [code, obj] = auth.reply;
+        console.log(`${new Date().toISOString().slice(11, 19)} ${req.method} ${url.pathname} → ${obj.pending ? `WAITING FOR APPROVAL #${obj.approvalId}` : obj.needsConfirm ? 'NEEDS OWNER CONFIRMATION' : `REFUSED ${code}`} (${req.person?.name ?? 'nobody'})`);
+        return send(res, code, { step: route[2], durationMs: Date.now() - t0, httpStatus: code, ...obj });
+      }
+      body = auth.body;
+    }
+    const out = await route[3](cid, match, body, url, req.person);
     const result = { step: route[2], durationMs: Date.now() - t0, ...out };
     console.log(`${new Date().toISOString().slice(11, 19)} ${req.method} ${url.pathname} → ${out.ok ? 'ok' : 'FAILED'} (${result.durationMs} ms)`);
     send(res, 200, result);
