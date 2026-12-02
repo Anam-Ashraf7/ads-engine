@@ -218,6 +218,37 @@ export interface PageScore extends StepResult {
   findings?: PolicyFinding[];
   measures?: { status: number; title: string; h1: string; words: number; adSlots: number; wordsPerAd: number | null; autoAds: boolean; canonical: string | null; noindex: boolean };
 }
+// ---------- AI ad writer (server/ad-writer.mjs): article in, checked ad text out ----------
+export interface GoogleDraftAd { headlines: string[]; descriptions: string[]; path1: string; path2: string }
+export interface MetaDraftAd { primaryText: string; headline: string; description: string }
+export interface WriteAdResult extends StepResult {
+  written?: boolean;
+  platform?: 'google' | 'meta';
+  language?: string;
+  model?: string;
+  results?: { ad: GoogleDraftAd | MetaDraftAd; policy?: PolicyResult }[];
+  dropped?: Record<string, unknown>[];
+  tries?: number;
+  usd?: number;
+  usage?: { input: number; output: number };
+}
+export const writerApi = {
+  write: (b: { title: string; text: string; url?: string; context?: string; language: string; platform: 'google' | 'meta'; countries: string[] }) => call('POST', '/ai/write-ad', b) as Promise<WriteAdResult>,
+};
+/** Hand-off from the ad writer to the "New campaign" form: the writer leaves a draft here and fires the event. */
+export interface CampaignDraft { name: string; finalUrl: string; headlines: string[]; descriptions: string[]; path1: string; path2: string; language: string; countries: string[] }
+let campaignDraft: CampaignDraft | null = null;
+export const NEW_CAMPAIGN_EVENT = 'ae:new-campaign-from-draft';
+export function offerCampaignDraft(d: CampaignDraft) {
+  campaignDraft = d;
+  window.dispatchEvent(new Event(NEW_CAMPAIGN_EVENT));
+}
+export function takeCampaignDraft(): CampaignDraft | null {
+  const d = campaignDraft;
+  campaignDraft = null;
+  return d;
+}
+
 export const checksApi = {
   ad: (ad: Record<string, unknown>, platform: 'google' | 'meta', countries: string[]) => call('POST', '/checks/ad', { ad, platform, countries }) as Promise<StepResult & { policy?: PolicyResult }>,
   page: (url: string) => call('POST', '/checks/page', { url }) as Promise<PageScore>,

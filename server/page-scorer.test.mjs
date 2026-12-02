@@ -74,3 +74,18 @@ test('a page that cannot be opened is a fail with the reason, not a crash', asyn
   assert.match(r.findings[0].message, /ENOTFOUND/);
   assert.equal(r.findings.filter((f) => f.rule === 'not-working').length, 1);
 });
+
+test('read() for the ad writer: only our sites are opened, and it returns the article text', async () => {
+  const html = '<html><head><title>T</title></head><body><nav>menu</nav><article><h1>Lisbon food festival</h1><p>The festival returns to Belém in June.</p></article></body></html>';
+  const opened = [];
+  const ps = createPageScorer({ sites: [{ domain: 'lisbonvoices.pt' }], fetchImpl: async (u) => (opened.push(u), { ok: true, status: 200, url: u, text: async () => html }) });
+  const r = await ps.read('https://lisbonvoices.pt/food');
+  assert.equal(r.ok, true);
+  assert.equal(r.title, 'Lisbon food festival');
+  assert.match(r.text, /returns to Belém/);
+  assert.doesNotMatch(r.text, /menu/);
+  const other = await ps.read('https://evil.example/x');
+  assert.equal(other.ok, false);
+  assert.equal(opened.length, 1, 'never opens a page that is not ours');
+  assert.equal((await createPageScorer({ sites: [] }).read('https://lisbonvoices.pt/x')).ok, false);
+});

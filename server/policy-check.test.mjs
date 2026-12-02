@@ -87,3 +87,19 @@ test('findings are sorted worst first and the overall level is the worst', () =>
   assert.equal(r.level, 'block');
   assert.equal(r.findings[0].level, 'block');
 });
+
+test('found in the real OpenAI trial (1 Dec): a pastry vote is not politics; an election still is', () => {
+  const pastry = checkAdPolicy({ headline: 'Vote no seu favorito', primaryText: 'O público pode votar online no concurso do melhor pastel de nata de Lisboa.' }, M_EU);
+  assert.ok(!pastry.findings.some((f) => f.level === 'block'), 'not blocked');
+  assert.equal(pastry.findings.find((f) => f.rule === 'social-issue')?.level, 'review', 'a person still looks');
+  assert.equal(checkAdPolicy({ primaryText: 'Eleições autárquicas: onde votar' }, M_EU).ok, false);
+  assert.equal(checkAdPolicy({ primaryText: 'Vote Maria Silva on Sunday' }, M_EU).ok, false, 'no contest word: still blocked');
+});
+
+test('found in the real OpenAI trial (1 Dec): repetition means inside one line, not across headlines', () => {
+  const g = { platform: 'google', countries: ['PT'] };
+  const normal = checkAdPolicy({ headlines: ['Lisbon Food Festival 2026', 'Food Festival in Belém', 'Portuguese Food in Lisbon', 'Food Stalls in Lisbon'] }, g);
+  assert.ok(!normal.findings.some((f) => f.rule === 'repetition'));
+  const gimmick = checkAdPolicy({ headlines: ['Buy Buy Buy Now', 'Lisbon Food Festival'] }, g);
+  assert.ok(gimmick.findings.some((f) => f.rule === 'repetition'));
+});

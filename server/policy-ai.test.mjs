@@ -93,8 +93,9 @@ test('Meta: "Vote for the best pastel de nata" is no longer blocked in the EU', 
   const words = checkAdPolicy(ad, meta);
   const { jev } = jevWith({ 'social-issue': 0.03 });
   const r = await checkAdPolicyAI(ad, meta, jev);
-  assert.equal(words.level, 'block', 'the word check alone blocks it');
-  assert.equal(r.ok, true, 'block lowered to review');
+  assert.equal(words.level, 'review', 'since the 1 Dec trial fix the word check alone asks a person (was: block)');
+  assert.equal(r.ok, true);
+  assert.equal(r.findings.find((f) => f.rule === 'social-issue')?.level, 'warn', 'Jev lowers it one more step');
   assert.ok(!r.findings.some((f) => f.level === 'block'));
 });
 

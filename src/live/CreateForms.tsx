@@ -2,7 +2,7 @@
 // new ad in an existing campaign. The counts here match the server's checks; the server checks again regardless.
 import { useState } from 'react';
 import { Modal } from '../ui';
-import { api, money, type StepResult, type PolicyResult } from './api';
+import { api, money, takeCampaignDraft, type StepResult, type PolicyResult } from './api';
 
 const LIMIT = { headline: 30, description: 90, path: 15 };
 const COUNTRIES: [string, string][] = [
@@ -128,12 +128,15 @@ export function Problem({ result }: { result: StepResult | null }) {
 const noAdvice = 'Avoid sensational headlines about deaths, accidents, illness or arrests: Google can suspend an account for those without warning.';
 
 export function NewCampaignModal({ maxDaily, currency, onClose, onDone }: { maxDaily: number; currency: string; onClose: () => void; onDone: (r: StepResult) => void }) {
-  const [name, setName] = useState('');
-  const [ad, setAd] = useState<AdDraft>(emptyAd);
+  // Filled in when the AI ad writer sent its draft here ("Use in a new campaign"); otherwise empty.
+  const [draft] = useState(takeCampaignDraft);
+  const known = (draft?.countries ?? []).filter((c) => COUNTRIES.some(([k]) => k === c));
+  const [name, setName] = useState(draft?.name ?? '');
+  const [ad, setAd] = useState<AdDraft>(draft ? { finalUrl: draft.finalUrl, headlines: draft.headlines.join('\n'), descriptions: draft.descriptions.join('\n'), path1: draft.path1, path2: draft.path2 } : emptyAd);
   const [keywords, setKeywords] = useState('');
   const [matchType, setMatchType] = useState('PHRASE');
-  const [countries, setCountries] = useState<string[]>(['GB']);
-  const [language, setLanguage] = useState('en');
+  const [countries, setCountries] = useState<string[]>(known.length ? known : ['GB']);
+  const [language, setLanguage] = useState(draft && LANGUAGES.some(([k]) => k === draft.language) ? draft.language : 'en');
   const [daily, setDaily] = useState(String(Math.min(3, maxDaily)));
   const [maxCpc, setMaxCpc] = useState('0.5');
   const [notPolitical, setNotPolitical] = useState(false);

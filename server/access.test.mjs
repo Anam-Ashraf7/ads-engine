@@ -51,6 +51,7 @@ test('what each request is: reads, writes, and money actions', async () => {
   const c = (route, ctx) => classify(route, { method: 'POST', match: [null, '123'], account: '1', ...ctx }, lookups);
   assert.equal((await c('campaigns', { method: 'GET' })).kind, 'read');
   assert.equal((await c('check-ad', {})).kind, 'read');
+  assert.deepEqual(await c('write-ad', {}), { kind: 'write', min: 'operator', action: 'ai.write-ad' }, 'AI writing: operators and up, no ad money');
   assert.deepEqual(await c('status', { body: { status: 'PAUSED' } }), { kind: 'write', min: 'operator', action: 'google.pause' });
   const on = await c('status', { body: { status: 'ENABLED' } });
   assert.equal(on.kind, 'spend');

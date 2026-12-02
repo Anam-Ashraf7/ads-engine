@@ -126,6 +126,27 @@ export function createPageScorer({ sites, fetchImpl = fetch }) {
     return scorePage({ url: u.href, finalUrl, status, html });
   }
 
+  /** The article's title and reading text, for the ad writer. Same guard: only pages on our own sites are opened. */
+  async function read(rawUrl) {
+    let u;
+    try {
+      u = new URL(/^https?:\/\//i.test(String(rawUrl ?? '').trim()) ? String(rawUrl).trim() : `https://${String(rawUrl ?? '').trim()}`);
+    } catch {
+      return { ok: false, reason: 'not a web address' };
+    }
+    if (!sites.length) return { ok: false, reason: 'no sites in our site list yet, so no page is opened' };
+    if (!ours(u.hostname)) return { ok: false, reason: `${u.hostname} is not in our site list` };
+    try {
+      const r = await fetchImpl(u.href, { redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), headers: { 'User-Agent': 'ads-engine-ad-writer/1.0', Accept: 'text/html' } });
+      if (!r.ok) return { ok: false, reason: `the page answered HTTP ${r.status}` };
+      const html = (await r.text()).slice(0, MAX_HTML);
+      const title = decode(first(html, /<h1[^>]*>([\s\S]*?)<\/h1>/i).replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim() || decode(first(html, /<title[^>]*>([\s\S]*?)<\/title>/i)).trim();
+      return { ok: true, url: r.url || u.href, title, text: mainText(html) };
+    } catch (err) {
+      return { ok: false, reason: `could not open it (${String(err?.message ?? err).slice(0, 80)})` };
+    }
+  }
+
   const routes = [
     [
       'POST',
@@ -137,5 +158,5 @@ export function createPageScorer({ sites, fetchImpl = fetch }) {
       },
     ],
   ];
-  return { score, routes };
+  return { score, read, routes };
 }

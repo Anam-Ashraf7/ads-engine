@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { useApp } from '../state';
 import { Icon } from '../icons';
 import { Act, Card, Modal, Pill } from '../ui';
-import { api, money, type CapEntry, type LiveCampaign, policyNote } from './api';
+import { api, money, NEW_CAMPAIGN_EVENT, type CapEntry, type LiveCampaign, policyNote } from './api';
 import { useLiveMode } from './mode';
 import { AddAdModal, NewCampaignModal } from './CreateForms';
 
@@ -38,6 +38,12 @@ export function LiveCampaigns() {
   useEffect(() => {
     load();
   }, [load]);
+  // The AI ad writer's "Use in a new campaign" opens the same form, filled in.
+  useEffect(() => {
+    const open = () => setCreating(true);
+    window.addEventListener(NEW_CAMPAIGN_EVENT, open);
+    return () => window.removeEventListener(NEW_CAMPAIGN_EVENT, open);
+  }, []);
 
   const act = async (c: LiveCampaign, run: () => ReturnType<typeof api.setStatus>) => {
     setBusy(c.id);

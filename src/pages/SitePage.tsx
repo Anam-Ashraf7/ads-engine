@@ -29,6 +29,7 @@ import { siteRisk } from '../data/mock';
 import { changeOf, changeTone, sampleReport } from '../data/seo';
 import { campaignTotals, frequencyOf, learningOf, metaLimitOf, metaBySite, platformStopped } from '../data/meta';
 import { AdPlatformsCard, AdsOnLine, TestModal } from './SiteAds';
+import { GenerateAdsModal, siteBrief, siteMetaBrief } from '../live/GenerateAds';
 
 const SOURCES = [
   { key: 'organic', name: 'Organic search', color: 'var(--c3)' },
@@ -52,6 +53,7 @@ function SiteDetail({ s }: { s: Site }) {
   const state = siteState(s.id, s.state);
   const cap = Number(overrides[`cap:${s.id}`] ?? s.monthlyCap);
   const [modal, setModal] = useState<null | 'state' | 'cap' | 'test' | 'task'>(null);
+  const [generating, setGenerating] = useState(false);
 
   const m = siteMetrics(s, range);
   const p = siteMetrics(s, range, 1);
@@ -104,7 +106,11 @@ function SiteDetail({ s }: { s: Site }) {
           </div>
           <AdsOnLine s={s} state={state} />
         </div>
+        {generating && <GenerateAdsModal briefs={[siteBrief(s, cs), siteMetaBrief(s, metaC)]} onClose={() => setGenerating(false)} />}
         <div className="row">
+          <Act action="writeAds" kind="primary" onClick={() => setGenerating(true)}>
+            Generate ads
+          </Act>
           <div className="seg" role="group" aria-label="Move between sites">
             <button onClick={() => nav(`/sites/${prevSite.id}`)} title={`Previous: ${prevSite.name} (K)`} aria-label="Previous site">
               {Icon.arrowLeft(14)}

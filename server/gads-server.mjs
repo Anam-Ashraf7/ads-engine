@@ -29,6 +29,7 @@ import { createGsc, gscConfig } from './gsc.mjs';
 import { adsenseConfig, createAdsense, readSites } from './adsense.mjs';
 import { checkAdPolicyAI } from './policy-ai.mjs';
 import { createJev, jevConfig } from './jev.mjs';
+import { createLedger, createOpenAI, writeAds, writerConfig } from './ad-writer.mjs';
 import { createPageScorer } from './page-scorer.mjs';
 import { adOperation, campaignOperations, checkAd, checkCampaign, LIMITS } from './gads-create.mjs';
 
@@ -134,6 +135,11 @@ if (jev.cfg.key) SECRETS.push(jev.cfg.key);
 console.log(jev.enabled ? `AI policy check: on (Jev ${jev.cfg.model}).` : 'AI policy check: off (no TYPESAFE_API_KEY). The word check works alone.');
 const policy = (ad, ctx) => checkAdPolicyAI(ad, { ...ctx, ourDomains: ourDomains() }, jev);
 const pageScorer = createPageScorer({ sites: SITES });
+/** AI ad writer (server/ad-writer.mjs): OpenAI writes ad text from an article; our checks trim it, then the policy check runs. */
+const writerCfg = writerConfig({ ...rawEnv, ...process.env });
+if (writerCfg.key) SECRETS.push(writerCfg.key);
+const writer = writerCfg.key ? createOpenAI(writerCfg, { ledger: createLedger(resolve(HERE, 'logs', 'ai-spend.jsonl'), writerCfg.capUsd) }) : null;
+console.log(writer ? `AI ad writer: on (OpenAI ${writerCfg.model}, spending cap $${writerCfg.capUsd}).` : 'AI ad writer: off (no OPENAI_API_KEY).');
 
 let meta = null;
 let metaProblem = null;
@@ -895,6 +901,22 @@ const ROUTES = [
     const r = await policy(b.ad ?? {}, { platform: b.platform === 'meta' ? 'meta' : 'google', countries: Array.isArray(b.countries) ? b.countries : [] });
     const n = r.findings.length;
     return { ok: true, httpStatus: 200, policy: r, summary: !n ? `No policy problems found by the word check${r.ai?.used ? ' or the AI check' : ''}.` : `${r.ok ? 'Can be sent' : 'Would be refused'}: ${n} finding${n === 1 ? '' : 's'}.` };
+  }],
+  ['POST', /^\/api\/ai\/write-ad$/, 'write-ad', async (cid, m, b) => {
+    if (!writer) throw refuse(409, 'The AI ad writer is off: add OPENAI_API_KEY in the server settings.');
+    // From a campaign or site page: no pasted text, so read the article page ourselves (our own sites only).
+    let text = String(b.text ?? '');
+    let title = String(b.title ?? '');
+    let page = null;
+    if (text.trim().length < 200 && b.url) {
+      page = await pageScorer.read(b.url);
+      if (page.ok) {
+        text = page.text;
+        title = page.title || title;
+      }
+    }
+    const r = await writeAds({ title, text, context: b.context, url: b.url, language: b.language, platform: b.platform === 'meta' ? 'meta' : 'google', countries: Array.isArray(b.countries) ? b.countries : [] }, { llm: writer, policy });
+    return { ...r, ok: true, written: r.ok, httpStatus: 200, page: page && { read: page.ok, reason: page.reason ?? null, words: page.ok ? page.text.split(/\s+/).length : 0 } };
   }],
   ...(sitesProblem ? [['POST', /^\/api\/checks\/page$/, 'score-page', () => Promise.reject(Object.assign(new Error(`Site list problem: ${sitesProblem}`), { httpCode: 409 }))]] : pageScorer.routes),
   ...(adsense?.routes ?? [['GET', /^\/api\/adsense\/health$/, 'adsense-health', () => ({ ok: false, enabled: true, httpStatus: 200, summary: `AdSense settings problem: ${adsenseProblem}` })]]),

@@ -14,6 +14,7 @@ export type Action =
   | 'assignOwner'
   | 'setCap'
   | 'startTest'
+  | 'writeAds'
   | 'approveMove'
   | 'siteState'
   | 'outreach'
@@ -28,6 +29,7 @@ const MIN_ROLE: Record<Action, Role> = {
   siteState: 'Manager',
   setCap: 'Manager',
   startTest: 'Manager',
+  writeAds: 'Operator',
   approveMove: 'Manager',
   outreach: 'Manager',
   reserveSpot: 'Operator',

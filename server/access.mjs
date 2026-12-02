@@ -70,6 +70,8 @@ export async function classify(route, { method, body = {}, match = [], account }
   const money = (n) => Number(n).toFixed(2).replace(/\.00$/, '');
   if (method === 'GET') return { kind: 'read', min: 'viewer' };
   switch (route) {
+    case 'write-ad': // costs a little AI money, never ad money; the AI spending cap still applies
+      return { kind: 'write', min: 'operator', action: 'ai.write-ad' };
     case 'check-ad':
     case 'score-page':
       return { kind: 'read', min: 'viewer' };

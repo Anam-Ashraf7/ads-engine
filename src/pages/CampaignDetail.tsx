@@ -12,6 +12,7 @@ import { useApp } from '../state';
 import { Act, Card, Kpi, Modal, Pill, Tabs } from '../ui';
 import { cmpInfo } from './CampaignsPage';
 import { LearningCell } from './MetaAds';
+import { GenerateAdsModal, googleBrief, metaBrief } from '../live/GenerateAds';
 
 const SAMPLE = 'Sample numbers. Real ones appear here once a real ad account is connected.';
 const rate = (part: number, whole: number) => (whole ? part / whole : 0);
@@ -155,6 +156,7 @@ function Head({ platform, name, siteId, sub, pills, actions, href, hrefLabel }: 
 function GoogleDetail({ c }: { c: Campaign }) {
   const { range, overrides, override, siteState, globalPause } = useApp();
   const [tab, setTab] = useState<'ads' | 'keywords' | 'terms' | 'devices'>('ads');
+  const [generating, setGenerating] = useState(false);
   const s = siteById.get(c.siteId)!;
   const d = googleDetail(c, range);
   const m = d.m;
@@ -189,11 +191,16 @@ function GoogleDetail({ c }: { c: Campaign }) {
           </>
         }
         actions={
-          !stopped && (
-            <Act action="pauseCampaign" onClick={() => override(`cmp:${c.id}`, status === 'Enabled' ? 'Paused' : 'Enabled', `${c.name} ${status === 'Enabled' ? 'paused' : 'restarted'} (mockup: no Google Ads call)`)}>
-              {status === 'Enabled' ? 'Pause' : 'Restart'}
+          <>
+            <Act action="writeAds" kind="primary" onClick={() => setGenerating(true)}>
+              Generate ads
             </Act>
-          )
+            {!stopped && (
+              <Act action="pauseCampaign" onClick={() => override(`cmp:${c.id}`, status === 'Enabled' ? 'Paused' : 'Enabled', `${c.name} ${status === 'Enabled' ? 'paused' : 'restarted'} (mockup: no Google Ads call)`)}>
+                {status === 'Enabled' ? 'Pause' : 'Restart'}
+              </Act>
+            )}
+          </>
         }
         href="https://ads.google.com/"
         hrefLabel="Open in Google Ads"
@@ -259,6 +266,7 @@ function GoogleDetail({ c }: { c: Campaign }) {
         )}
         {tab === 'devices' && <DataTable rows={d.devices} columns={sliceColumns('Device', 'Conversions')} />}
       </Card>
+      {generating && <GenerateAdsModal briefs={[googleBrief(c, s, { keywords: d.keywords, terms: d.terms })]} onClose={() => setGenerating(false)} />}
     </>
   );
 }
@@ -267,6 +275,7 @@ function MetaDetail({ c }: { c: MetaCampaign }) {
   const { range, overrides, override, siteState, globalPause } = useApp();
   const [tab, setTab] = useState<'sets' | 'placements' | 'audience' | 'devices'>('sets');
   const [pausing, setPausing] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const s = siteById.get(c.siteId)!;
   const d = metaDetail(c, range);
   const t = d.t;
@@ -300,7 +309,11 @@ function MetaDetail({ c }: { c: MetaCampaign }) {
         sub={`${c.adSets.length} ad set${c.adSets.length > 1 ? 's' : ''} · ${s.country}`}
         pills={<Pill tone={shown === 'Running' ? 'ok' : 'muted'}>{shown}</Pill>}
         actions={
-          !stopped &&
+          <>
+          <Act action="writeAds" kind="primary" onClick={() => setGenerating(true)}>
+            Generate ads
+          </Act>
+          {!stopped &&
           (status === 'Running' ? (
             <Act action="pauseCampaign" onClick={() => setPausing(true)}>
               Pause
@@ -309,7 +322,8 @@ function MetaDetail({ c }: { c: MetaCampaign }) {
             <Act action="pauseCampaign" onClick={() => override(`meta-status:${c.id}`, 'Running', `${c.name} restarted (mockup: no Meta call)`)}>
               Restart
             </Act>
-          ))
+          ))}
+          </>
         }
         href="https://adsmanager.facebook.com/"
         hrefLabel="Open in Ads Manager"
@@ -372,6 +386,7 @@ function MetaDetail({ c }: { c: MetaCampaign }) {
         )}
         {tab === 'devices' && <DataTable rows={d.devices} columns={sliceColumns('Device', 'Visits')} />}
       </Card>
+      {generating && <GenerateAdsModal briefs={[metaBrief(c, s)]} onClose={() => setGenerating(false)} />}
       {pausing && (
         <Modal
           title={`Pause ${c.name}?`}

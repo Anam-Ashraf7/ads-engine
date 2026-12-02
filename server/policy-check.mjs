@@ -58,7 +58,12 @@ export function checkAdPolicy(ad, ctx) {
 
   // 4. Social issues and politics (Meta: not allowed in the EU, authorization elsewhere).
   const social = hits(all, SOCIAL_ISSUES);
-  if (social.length) {
+  // A vote in a clearly named contest ("pastry awards", "concurso") is not an election: a person looks instead of a block.
+  // "Vote" with no contest word stays a political topic, because it could be a candidate's ad.
+  const CONTEST = /\b(contest|competition|awards?|concurso|premios?|concorso|premi)\b/;
+  const VOTE_ONLY = new Set(['vote', 'voting', 'voto', 'votar', 'votare']);
+  if (social.length && social.every((w) => VOTE_ONLY.has(w)) && CONTEST.test(fold(all))) add('social-issue', 'review', `Uses ${social.join(', ')}. Fine for a contest or poll; if it is about an election or a political question, Meta does not allow it in the EU and Google has election-ads rules.`, platform === 'meta' ? SOURCES.siep : SOURCES.misrepresentation, social);
+  else if (social.length) {
     if (platform === 'meta' && eu.length) add('social-issue-eu', 'block', `Looks like a social-issue or political topic. Meta does not allow these ads in the EU (${eu.join(', ')}).`, SOURCES.siep, social);
     else if (platform === 'meta') add('social-issue', 'review', 'Looks like a social-issue or political topic. Meta needs advertiser authorization and a "Paid for by" disclaimer for these.', SOURCES.siep, social);
     else add('social-issue', 'review', 'Looks like a political or social-issue topic. Check Google\'s election-ads rules for the target countries.', SOURCES.misrepresentation, social);
@@ -88,10 +93,13 @@ export function checkAdPolicy(ad, ctx) {
     const noDates = p.replace(/\b\d{1,4}[./-]\d{1,2}[./-]\d{1,4}\b/g, ' '); // event dates are not phone numbers
     if (platform === 'google' && /(\+?\d[\d\s().-]{7,}\d)/.test(noDates) && (noDates.match(/\d/g) ?? []).length >= 8) add('phone-number', 'block', `"${p}" contains a phone number. Google does not allow phone numbers in ad text; use a call asset instead.`, SOURCES.editorial);
   }
-  // Repetition: the same word 3+ times across the ad.
-  const counts = {};
-  for (const w of fold(all).match(/[a-z]{4,}/g) ?? []) counts[w] = (counts[w] ?? 0) + 1;
-  const repeated = Object.entries(counts).filter(([, n]) => n >= (platform === 'google' ? 4 : 3)).map(([w]) => w);
+  // Repetition: the same word 3+ times inside ONE line ("Buy Buy Buy"). Google shows headlines in mixes, so a place
+  // name across several separate headlines is normal and not flagged.
+  const repeated = [...new Set(parts.flatMap((p) => {
+    const counts = {};
+    for (const w of fold(p).match(/[a-z]{3,}/g) ?? []) counts[w] = (counts[w] ?? 0) + 1;
+    return Object.entries(counts).filter(([, n]) => n >= 3).map(([w]) => w);
+  }))];
   if (repeated.length) add('repetition', 'warn', `Repeats ${repeated.join(', ')}. Google disallows unnecessary repetition.`, SOURCES.editorial, repeated);
 
   // 7. Misleading design text: fake system messages.
