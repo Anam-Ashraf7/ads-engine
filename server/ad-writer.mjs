@@ -15,6 +15,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { charCount, LIMITS as GOOGLE } from './gads-create.mjs';
 import { RECOMMENDED as META } from './meta-create.mjs';
+import { voiceBrief, voiceCheck } from './ad-creative.mjs';
 
 /** $ per 1M tokens [input, output], Standard tier, from https://developers.openai.com/api/docs/pricing (read 1 Dec 2026). */
 export const PRICES = {
@@ -173,9 +174,10 @@ export function trimMeta(json) {
 /**
  * Write ads for one article.
  * @param {{ title: string, text: string, url?: string, language: 'en'|'pt'|'es'|'it', platform: 'google'|'meta', countries?: string[] }} article
- * @param {{ llm: ReturnType<typeof createOpenAI>, policy: (ad, ctx) => Promise<object> }} deps
+ * @param {{ llm: ReturnType<typeof createOpenAI>, policy: (ad, ctx) => Promise<object>, voice?: object|null }} deps
+ *   voice: the site's voice card (ad-creative.mjs); when given, the ads are written in it and checked against it.
  */
-export async function writeAds(article, { llm, policy }) {
+export async function writeAds(article, { llm, policy, voice = null }) {
   const platform = article.platform === 'meta' ? 'meta' : 'google';
   const language = LANG[article.language] ? article.language : 'en';
   const title = clean(article.title);
@@ -183,7 +185,10 @@ export async function writeAds(article, { llm, policy }) {
   // Campaign facts gathered by the dashboard (site, place, keywords, searches, past ads and how they did).
   const context = String(article.context ?? '').trim().slice(0, MAX_CONTEXT_CHARS);
   if (!title || (text.length < 200 && context.length < 100)) throw Object.assign(new Error('Give the article title and at least 200 characters of its text (or the campaign facts).'), { httpCode: 400 });
-  const instructions = `${RULES}\n\n${platform === 'google' ? GOOGLE_RULES : META_RULES}\n\nWrite in ${LANG[language]}.`;
+  const instructions = [
+    `${RULES}\n\n${platform === 'google' ? GOOGLE_RULES : META_RULES}\n\nWrite in ${LANG[language]}.`,
+    voice ? `${voiceBrief(voice)}\nThe rules above still win: lengths, policy, no made-up facts.` : '',
+  ].filter(Boolean).join('\n\n');
   const input = [`Article title: ${title}`, article.url ? `Address: ${article.url}` : '', context ? `Campaign facts:\n${context}` : '', text.length >= 200 ? `Article text:\n${text}` : 'Article text: not available. Use only the title and the campaign facts.'].filter(Boolean).join('\n');
   const trim = platform === 'google' ? trimGoogle : trimMeta;
   const calls = [];
@@ -204,6 +209,7 @@ export async function writeAds(article, { llm, policy }) {
     : await Promise.all(t.versions.map(async (v) => ({ ad: v, policy: await policy({ ...v, finalUrl: article.url }, ctx) })));
   const usd = calls.reduce((s, c) => s + (c.usd ?? 0), 0);
   const ok = t.enough && checked.some((c) => c.policy?.ok);
+  const adWords = platform === 'google' ? [...(t.ad?.headlines ?? []), ...(t.ad?.descriptions ?? [])] : t.versions.flatMap((v) => [v.primaryText, v.headline, v.description]);
   return {
     ok,
     platform,
@@ -213,6 +219,7 @@ export async function writeAds(article, { llm, policy }) {
     results: checked,
     dropped: t.dropped,
     tries: calls.length,
+    voice: voiceCheck(adWords, voice, { ignore: `${title} ${article.url ?? ''}` }),
     usage: calls.reduce((s, c) => ({ input: s.input + c.usage.input, output: s.output + c.usage.output }), { input: 0, output: 0 }),
     usd,
     summary: !t.enough ? `The AI could not write enough usable ${platform === 'google' ? 'headlines and descriptions' : 'versions'} in ${calls.length} tries.` : `Wrote ${platform === 'google' ? `${t.ad.headlines.length} headlines and ${t.ad.descriptions.length} descriptions` : `${t.versions.length} versions`} (${t.dropped.length} thrown away by our checks). Cost $${usd.toFixed(4)}.`,

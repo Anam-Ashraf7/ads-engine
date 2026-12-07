@@ -18,7 +18,7 @@ import { mkdirSync, writeFileSync, appendFileSync, existsSync, readFileSync } fr
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PRICES } from './ad-writer.mjs';
-import { SHAPES, SHAPE_IDS, OPEN, WORLDS, GLOBAL_BANNED, voiceBrief, bannedFor, ideate, pickIdeas, assignSlots, siteMemory, siteOf } from './ad-creative.mjs';
+import { SHAPES, SHAPE_IDS, OPEN, WORLDS, GLOBAL_BANNED, voiceBrief, voiceCheck, bannedFor, ideate, pickIdeas, assignSlots, siteMemory, siteOf } from './ad-creative.mjs';
 
 /** Image prices, $ per 1M tokens, from https://developers.openai.com/api/docs/pricing (read 2 Dec 2026). */
 export const IMAGE_PRICES = { 'gpt-image-2.6-flare': { text: 5, image: 8, out: 30 }, 'gpt-image-2.6-sunburst': { text: 5, image: 8, out: 30 } };
@@ -702,7 +702,7 @@ export async function makeImages(article, deps) {
   return {
     ok: images.some((i) => i.id),
     plan: { concepts: usable, ideas: ideaRun.ideas, ideasRejected, articleType: ideaRun.articleType, timingProblem: ideaRun.timingProblem, factsUsed: first.factsUsed },
-    voice: voice ? { site: voice.site, confirmed: !!voice.confirmed, source: voice.source } : null,
+    voice: voiceCheck(usable.flatMap((c) => [c.headline, ...(c.lines ?? []), c.layers?.hook]), voice, { ignore: `${title} ${article.url ?? ''}` }),
     memoryUsed: memory.count,
     dropped,
     kind,

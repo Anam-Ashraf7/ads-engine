@@ -472,3 +472,20 @@ test('sentence stats ignore fragments and use the 90th percentile as "rarely ove
   assert.equal(s.max, 10);
   assert.equal(WORLD_IDS.length >= 15, true);
 });
+
+test('voiceCheck: finds the site words and phrases used, and banned words that slipped in', async () => {
+  const { voiceCheck } = await import('./ad-creative.mjs');
+  const card = { site: 'x', confirmed: false, hobby_words: ['spuds', 'frost'], local_words: ['allotment'], signature_phrases: ['proper job'], banned: ['amazing'], sentence: { avg: 12 } };
+  const v = voiceCheck(['Lift the spuds before the frost. Proper job, this one.', 'An amazing allotmentish read'], card);
+  assert.deepEqual(v.words, ['spuds', 'frost']);
+  assert.deepEqual(v.phrases, ['proper job']);
+  assert.deepEqual(v.banned, ['amazing']);
+  assert.equal(v.siteSentenceAvg, 12);
+  assert.equal(voiceCheck(['x'], null), null);
+});
+
+test('voiceCheck: words already in the title or address do not count as proof', async () => {
+  const { voiceCheck } = await import('./ad-creative.mjs');
+  const v = voiceCheck(['A Saturday in Burlington, out-and-back'], { site: 'x', hobby_words: ['out-and-back'], local_words: ['Burlington'], signature_phrases: [], banned: [] }, { ignore: 'A Saturday in Burlington https://whatsonburlington.com/news' });
+  assert.deepEqual(v.words, ['out-and-back']);
+});

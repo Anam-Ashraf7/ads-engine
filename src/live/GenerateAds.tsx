@@ -1,11 +1,13 @@
 // "Generate ads" on a campaign or site page. It gathers what the dashboard already knows (the site, its place and
 // language, the campaign, keywords, what people searched, past ads and how they did), sends it with the article
-// address to the AI ad writer, and shows what came back after our checks. Nothing is created or sent to Google/Meta.
-import { useEffect, useRef, useState } from 'react';
+// address to the AI ad writer, and shows what came back after our checks. Three steps: site voice, text, images. Nothing is created or sent to Google/Meta.
+import { useEffect, useState, type ReactNode } from 'react';
 import { Modal, Pill } from '../ui';
+import { Icon } from '../icons';
+import { VoiceProof, VoiceStep } from './SiteVoice';
 import { WriterResult } from './AdWriter';
 import { ImageMaker } from './ImageMaker';
-import { writerApi, type GoogleDraftAd, type MetaDraftAd, type WriteAdResult } from './api';
+import { voiceApi, writerApi, type GoogleDraftAd, type MetaDraftAd, type VoiceCard, type WriteAdResult } from './api';
 import type { Campaign, Country, Site } from '../data/mock';
 import type { MetaCampaign } from '../data/meta';
 
@@ -109,19 +111,51 @@ function copyText(r: WriteAdResult) {
     .join('\n\n---\n\n');
 }
 
-/** The pop-up. It starts writing as soon as it opens: one click on "Generate ads" is the whole job. */
+type StepState = 'todo' | 'now' | 'done' | 'off';
+function Step({ n, state, label, children }: { n: number; state: StepState; label: string; children: ReactNode }) {
+  return (
+    <li className={`gen-step ${state}`} aria-labelledby={label} aria-current={state === 'now' ? 'step' : undefined}>
+      <span className="step-mark" aria-hidden>
+        {state === 'done' ? Icon.check(13) : n}
+      </span>
+      <div className="step-main">{children}</div>
+    </li>
+  );
+}
+
+/**
+ * The pop-up, in three steps: 1 the site's voice (optional, read once per site), 2 text ads, 3 image ads (Meta).
+ * Nothing runs by itself: each step is one click, so the person decides about the voice before paying for ads.
+ */
 export function GenerateAdsModal({ briefs, onClose }: { briefs: AdBrief[]; onClose: () => void }) {
   const [which, setWhich] = useState(0);
   const brief = briefs[which];
   // Results are kept per platform, so switching Google ↔ Meta doesn't pay to write again.
-  const [results, setResults] = useState<Record<number, WriteAdResult | null>>({});
+  const [results, setResults] = useState<Record<number, (WriteAdResult & { askedVoice: boolean }) | null>>({});
   const [busyFor, setBusyFor] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [image, setImage] = useState<string | null>(null);
-  const started = useRef<Set<number>>(new Set());
+  const [card, setCard] = useState<VoiceCard | null | undefined>(undefined); // undefined = still loading
+  const [useVoice, setUseVoice] = useState(true);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const language = LANG[brief.site.country];
   const r = results[which] ?? null;
   const busy = busyFor === which;
+
+  useEffect(() => {
+    let live = true;
+    voiceApi
+      .get(brief.url)
+      .then((x) => {
+        if (!live) return;
+        setCard(x.card ?? null);
+        setVoiceOpen(!!x.card && !x.card.confirmed);
+      })
+      .catch(() => live && setCard(null));
+    return () => {
+      live = false;
+    };
+  }, [brief.url]);
 
   const run = async (i: number) => {
     const b = briefs[i];
@@ -129,19 +163,18 @@ export function GenerateAdsModal({ briefs, onClose }: { briefs: AdBrief[]; onClo
     setResults((x) => ({ ...x, [i]: null }));
     setCopied(false);
     const context = b.facts.map((f) => `${f.label}: ${f.value}`).join('\n');
-    const out = await writerApi.write({ title: b.title, text: '', url: b.url, context, language: LANG[b.site.country], platform: b.platform, countries: [ISO[b.site.country]] });
-    setResults((x) => ({ ...x, [i]: out }));
+    const askedVoice = !!card && useVoice;
+    const out = await writerApi.write({ title: b.title, text: '', url: b.url, context, language: LANG[b.site.country], platform: b.platform, countries: [ISO[b.site.country]], useVoice: askedVoice });
+    setResults((x) => ({ ...x, [i]: { ...out, askedVoice } }));
     setBusyFor((cur) => (cur === i ? null : cur));
   };
-  useEffect(() => {
-    if (started.current.has(which)) return; // once per platform, even in React's development double-run
-    started.current.add(which);
-    run(which);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [which]);
 
   const page = r?.page as { read: boolean; reason: string | null; words: number } | null | undefined;
   const sample = (r as { sample?: { title: string } | null } | null)?.sample;
+  const textDone = !!r?.ok;
+  const meta = brief.platform === 'meta';
+  const voiceState: StepState = card ? (card.confirmed ? 'done' : 'now') : 'now';
+  const textState: StepState = textDone ? 'done' : card?.confirmed || card === null ? 'now' : 'todo';
   return (
     <Modal title={`New ads for ${brief.what.replace(/^(campaign|site) /, '')}`} onClose={onClose} wide>
       <div className="gen-ads">
@@ -155,70 +188,108 @@ export function GenerateAdsModal({ briefs, onClose }: { briefs: AdBrief[]; onClo
           </div>
         )}
         <p className="small muted gen-sub">
-          {brief.platform === 'google' ? 'Google Search ad' : 'Facebook and Instagram ad'} · in {LANG_NAME[language]} · for people in {brief.site.country} · written from what we know about this {brief.what.startsWith('site') ? 'site' : 'campaign'}
+          {meta ? 'Facebook and Instagram ad' : 'Google Search ad'} · in {LANG_NAME[language]} · for people in {brief.site.country} · from the article at <span className="mono">{brief.url.replace(/^https?:\/\//, '')}</span>
         </p>
-        {busy && (
-          <div className="gen-busy">
-            <span className="spinner" aria-hidden /> Writing the ads, then checking them against Google's and Meta's rules…
-          </div>
-        )}
-        {r && !r.ok && (
-          <p className="warn-text">
-            {r.summary}
-            {/200 characters/.test(r.summary ?? '') && (
-              <span className="small">
-                {' '}This site has no article we can read: sample sites aren't real, and 160 of them have made-up articles. Sites named after real people, teams, museums, universities or branded events have none on purpose. Try one of those, or a real site.
-              </span>
-            )}
-          </p>
-        )}
-        {r?.ok && <WriterResult r={r} platform={brief.platform} url={brief.url} siteName={brief.site.name} image={brief.platform === 'meta' ? image : null} />}
-        {r?.ok && brief.platform === 'meta' && (
-          <ImageMaker
-            title={brief.title}
-            url={brief.url}
-            context={brief.facts.map((f) => `${f.label}: ${f.value}`).join('; ')}
-            language={language}
-            ad={(r.results ?? []).find((x) => x.policy?.ok)?.ad as MetaDraftAd | undefined}
-            onUse={setImage}
-          />
-        )}
-        <details className="gen-facts">
-          <summary>What the AI was given ({brief.facts.length + 1} facts)</summary>
-          <ul>
-            <li>
-              <b>Article page:</b> <span className="mono">{brief.url}</span>
-              {sample && <span className="muted small"> (sample site: used the made-up article “{sample.title}”)</span>}
-              {page && (page.read ? <Pill tone="ok">read, {page.words} words</Pill> : <span className="muted small"> (not read: {page.reason})</span>)}
-            </li>
-            {brief.facts.map((f) => (
-              <li key={f.label}>
-                <b>{f.label}:</b> {f.value}
-              </li>
-            ))}
-          </ul>
-        </details>
-        <div className="gen-actions">
-          <button className="btn primary" disabled={busy} onClick={() => run(which)}>
-            {busy ? 'Writing…' : 'Write new ads'}
-          </button>
-          {r?.ok && (
-            <button
-              className="btn"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(copyText(r));
-                  setCopied(true);
-                } catch {
-                  setCopied(false);
-                }
-              }}
-            >
-              {copied ? 'Copied' : 'Copy the text'}
-            </button>
+
+        <ol className="gen-steps">
+          <Step n={1} state={voiceState} label="step-voice">
+            <VoiceStep url={brief.url} card={card} onCard={setCard} use={useVoice} onUse={setUseVoice} open={voiceOpen} onOpen={setVoiceOpen} />
+          </Step>
+
+          <Step n={2} state={textState} label="step-text">
+            <div className="step-head">
+              <h3 id="step-text">Text ads</h3>
+              {r?.ok && <span className="small muted">{r.platform === 'google' ? 'Headlines and descriptions' : 'Post text, headline, description'}</span>}
+            </div>
+            <div className="step-body">
+              {!r && !busy && <p className="step-lead">Reads the article and writes the ad text, then checks it against {meta ? "Meta's" : "Google's"} length and policy rules.</p>}
+              <div className="gen-actions">
+                <button className={`btn${textDone ? '' : ' primary'}`} disabled={busy} onClick={() => run(which)}>
+                  {busy ? 'Writing…' : r ? 'Write again' : 'Write text ads'}
+                </button>
+                {r?.ok && (
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(copyText(r));
+                        setCopied(true);
+                      } catch {
+                        setCopied(false);
+                      }
+                    }}
+                  >
+                    {copied ? 'Copied' : 'Copy the text'}
+                  </button>
+                )}
+                {!busy && <span className="small muted">{card && useVoice ? 'With the site voice' : 'Without the site voice'} · under $0.01</span>}
+              </div>
+              {busy && (
+                <div className="gen-busy">
+                  <span className="spinner" aria-hidden /> Writing the ads, then checking them against {meta ? "Meta's" : "Google's"} rules…
+                </div>
+              )}
+              {r && !r.ok && (
+                <p className="warn-text">
+                  {r.summary}
+                  {/200 characters/.test(r.summary ?? '') && (
+                    <span className="small">
+                      {' '}This site has no article we can read: sample sites aren't real, and 160 of them have made-up articles. Sites named after real people, teams, museums, universities or branded events have none on purpose. Try one of those, or a real site.
+                    </span>
+                  )}
+                </p>
+              )}
+              {r?.ok && <VoiceProof v={r.voice} asked={r.askedVoice} />}
+              {r?.ok && <WriterResult r={r} platform={brief.platform} url={brief.url} siteName={brief.site.name} image={meta ? image : null} />}
+              <details className="gen-facts">
+                <summary>What the AI was given ({brief.facts.length + 1} facts{card && useVoice ? ' and the site voice' : ''})</summary>
+                <ul>
+                  <li>
+                    <b>Article page:</b> <span className="mono">{brief.url}</span>
+                    {sample && <span className="muted small"> (sample site: used the made-up article “{sample.title}”)</span>}
+                    {page && (page.read ? <Pill tone="ok">read, {page.words} words</Pill> : <span className="muted small"> (not read: {page.reason})</span>)}
+                  </li>
+                  {brief.facts.map((f) => (
+                    <li key={f.label}>
+                      <b>{f.label}:</b> {f.value}
+                    </li>
+                  ))}
+                  {card && useVoice && (
+                    <li>
+                      <b>Site voice:</b> the notes in step 1{card.confirmed ? '' : ' (not confirmed yet)'}
+                    </li>
+                  )}
+                </ul>
+              </details>
+            </div>
+          </Step>
+
+          {meta && (
+            <Step n={3} state={textDone ? 'now' : 'off'} label="step-images">
+              <div className="step-head">
+                <h3 id="step-images">Image ads</h3>
+                <span className="small muted">4 different photo ads</span>
+              </div>
+              <div className="step-body">
+                {textDone ? (
+                  <ImageMaker
+                    title={brief.title}
+                    url={brief.url}
+                    context={brief.facts.map((f) => `${f.label}: ${f.value}`).join('; ')}
+                    language={language}
+                    ad={(r?.results ?? []).find((x) => x.policy?.ok)?.ad as MetaDraftAd | undefined}
+                    onUse={setImage}
+                    useVoice={!!card && useVoice}
+                    hasVoice={!!card}
+                  />
+                ) : (
+                  <p className="step-lead muted">Write the text ads first: the pictures use their headline.</p>
+                )}
+              </div>
+            </Step>
           )}
-        </div>
-        <p className="small muted">Sample data: nothing is sent to {brief.platform === 'google' ? 'Google' : 'Meta'}. With a real account, these go into the normal create form: created paused, approved as usual.</p>
+        </ol>
+        <p className="small muted">Sample data: nothing is sent to {meta ? 'Meta' : 'Google'}. With a real account, these go into the normal create form: created paused, approved as usual.</p>
       </div>
     </Modal>
   );

@@ -231,9 +231,12 @@ export interface WriteAdResult extends StepResult {
   tries?: number;
   usd?: number;
   usage?: { input: number; output: number };
+  voice?: VoiceUse | null;
 }
+/** Proof the site voice was used, measured by code on the ad's own words (server/ad-creative.mjs voiceCheck). null = written without it. */
+export interface VoiceUse { site: string; confirmed: boolean; builtAt?: string; source?: 'site' | 'sample'; words: string[]; phrases: string[]; banned: string[]; sentenceAvg: number; siteSentenceAvg: number | null }
 export const writerApi = {
-  write: (b: { title: string; text: string; url?: string; context?: string; language: string; platform: 'google' | 'meta'; countries: string[] }) => call('POST', '/ai/write-ad', b) as Promise<WriteAdResult>,
+  write: (b: { title: string; text: string; url?: string; context?: string; language: string; platform: 'google' | 'meta'; countries: string[]; useVoice?: boolean }) => call('POST', '/ai/write-ad', b) as Promise<WriteAdResult>,
 };
 // ---------- AI image maker (server/image-maker.mjs): article in, 4 judged Meta images out ----------
 export interface MadeImage {
@@ -267,17 +270,19 @@ export interface MakeImagesResult extends StepResult {
   judged?: boolean;
   judgeModel?: string | null;
   judgeVersion?: string | null;
+  voice?: VoiceUse | null;
   usd?: number;
 }
 export const imageUrl = (id: string) => `/api/ai/images/${id}.jpg`;
 export const imagesApi = {
-  make: (b: { title: string; text: string; url?: string; context?: string; language: string; headline?: string }) => call('POST', '/ai/make-images', b) as Promise<MakeImagesResult>,
+  make: (b: { title: string; text: string; url?: string; context?: string; language: string; headline?: string; useVoice?: boolean }) => call('POST', '/ai/make-images', b) as Promise<MakeImagesResult>,
 };
 /** A site's voice card (server/ad-creative.mjs): how the site writes, quoted from its own pages. */
 export interface VoiceCard {
   site: string;
   builtAt: string;
   source: 'site' | 'sample';
+  pages: string[];
   confirmed: boolean;
   pov: string;
   sentence: { avg: number; max: number };

@@ -251,6 +251,7 @@ export function voiceBrief(card) {
     card.signature_phrases?.length ? `- Its own phrases (use at most one, only if it fits): ${card.signature_phrases.join('; ')}` : '',
     card.hobby_words?.length || card.local_words?.length ? `- Its words: ${[...(card.hobby_words ?? []), ...(card.local_words ?? [])].join(', ')}` : '',
     card.never_does?.length ? `- Never: ${card.never_does.join('; ')}` : '',
+    card.owner_notes ? `- The owner says: ${card.owner_notes}` : '',
     card.visual?.known ? `- Its own photos show: ${card.visual.subjects.join(', ')}; people: ${card.visual.people || 'not clear'}; never show: ${card.visual.never_show.join(', ') || 'nothing noted'}.` : '',
   ];
   return lines.filter(Boolean).join('\n');
@@ -259,6 +260,25 @@ export function voiceBrief(card) {
 /** Banned words for this site (its own + the global AI list), lower case. */
 export function bannedFor(card) {
   return [...new Set([...GLOBAL_BANNED, ...(card?.banned ?? [])].map((w) => w.toLowerCase()))];
+}
+
+/**
+ * Proof the voice was used, measured by code (no AI, no cost): which of the site's own words and phrases the ad
+ * text uses, whether any banned word slipped in, and sentence length next to the site's. `texts` = the ad's words.
+ */
+export function voiceCheck(texts, card, { ignore = '' } = {}) {
+  if (!card) return null;
+  // Words already in the title or address (a town, the site name) prove nothing about the voice.
+  const plain = String(ignore).toLowerCase();
+  const all = texts.map((t) => String(t ?? '').trim()).filter(Boolean).join('\n');
+  const low = all.toLowerCase();
+  const esc = (w) => w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const has = (w) => !!w && new RegExp(`(^|[^\\p{L}])${esc(w)}($|[^\\p{L}])`, 'u').test(low);
+  const words = [...new Set([...(card.hobby_words ?? []), ...(card.local_words ?? [])])].filter((w) => has(w) && !plain.includes(w.toLowerCase()));
+  const phrases = (card.signature_phrases ?? []).filter(has);
+  const banned = bannedFor(card).filter(has);
+  const stats = sentenceStats(all);
+  return { site: card.site, confirmed: !!card.confirmed, builtAt: card.builtAt, source: card.source, words, phrases, banned, sentenceAvg: stats.avg, siteSentenceAvg: card.sentence?.avg ?? null };
 }
 
 /** Voice cards on disk, one JSON file per site (server/data/voices). */

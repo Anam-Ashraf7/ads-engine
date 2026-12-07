@@ -931,7 +931,9 @@ const ROUTES = [
       text = sample.text;
       title = sample.title;
     }
-    const r = await writeAds({ title, text, context: b.context, url: b.url, language: b.language, platform: b.platform === 'meta' ? 'meta' : 'google', countries: Array.isArray(b.countries) ? b.countries : [] }, { llm: writer, policy });
+    // The site's voice card, unless the person switched it off ("Use site voice").
+    const voice = b.useVoice === false ? null : voiceStore.get(siteOf(b.url));
+    const r = await writeAds({ title, text, context: b.context, url: b.url, language: b.language, platform: b.platform === 'meta' ? 'meta' : 'google', countries: Array.isArray(b.countries) ? b.countries : [] }, { llm: writer, policy, voice });
     return { ...r, ok: true, written: r.ok, httpStatus: 200, page: page && { read: page.ok, reason: page.reason ?? null, words: page.ok ? page.text.split(/\s+/).length : 0 }, sample: sample && { title: sample.title, url: sample.url } };
   }],
   ['POST', /^\/api\/ai\/make-images$/, 'make-images', async (cid, m, b) => {
@@ -965,7 +967,7 @@ const ROUTES = [
     const siteFacts = publicSiteFacts(b.context);
     if (text.trim().length < 200 && siteFacts.length >= 60) text = [text, siteFacts].join(' ').trim();
     const photo = photoUrl ? await fetchPhoto(photoUrl) : { ok: false, reason: photoReason };
-    const voice = voiceStore.get(siteOf(b.url));
+    const voice = b.useVoice === false ? null : voiceStore.get(siteOf(b.url));
     const r = await makeImages({ kind, sample: !!sample, title, text, language: b.language, headline: b.headline, url: b.url, photo }, { llm: writer, key: writerCfg.key, ledger: aiLedger, store: imageStore, voice, judge: process.env.IMAGE_JUDGE === 'on' });
     return { ...r, sample: sample && { title: sample.title, url: sample.url }, httpStatus: 200 };
   }],

@@ -125,3 +125,31 @@ Built and tested with fakes, but **not run for real yet: there is no `TYPESAFE_A
 - Word-only images removed (big words, letter, quote card, article card, ranked list, event poster, notes / chat / email screens). They failed on every site (knitting, Garden Rant, Diamond Geezer) and real winners use photos. Code: `eligibleShapes` returns photo shapes only; an invented ("open") shape must be a photo.
 - Ideas step: every idea must sell what the article is mainly about; a stranger must understand it from the hook alone. (Diamond Geezer test: ads were about side facts, e.g. Ruskin's pond, and made no sense.)
 - Known gap: the AI still draws real named places (Margaret's Pool). Next: use the article's own photo.
+
+## 7 Dec: Generate ads as 3 steps, and the site voice used everywhere
+
+**Why.** The voice card was hidden inside the image maker, it was used for image ads but not text ads, and nothing showed
+whether it was used. The owner could not tell what it did.
+
+**What changed.**
+1. **Steps.** The Generate ads window is now: 1 Site voice → 2 Text ads → 3 Image ads (Meta only). Nothing runs by
+   itself any more: each step is one click, so the voice is decided before money is spent.
+2. **Step 1 in plain words.** The card shows as a table: who is talking, sentence length (counted by code), humour, real
+   lines from the site, its own words, what ads will never use, its photos, which pages it was read from and when.
+   "Yes, this sounds like the site" confirms it; once confirmed it folds to one line.
+3. **"Use it in the ads" switch.** Default on when a card exists. Sent as `useVoice` to both `/api/ai/write-ad` and
+   `/api/ai/make-images`; off means the server ignores the card. Cost of using it: about 400 more words a request
+   (under $0.001).
+4. **Text ads use the voice.** `writeAds(article, { voice })` adds `voiceBrief(card)` to the instructions, with "the
+   rules above still win: lengths, policy, no made-up facts".
+5. **Proof.** `voiceCheck(texts, card, { ignore })` (ad-creative.mjs) runs on the finished ad words, by code, free:
+   which of the site's own words and phrases appear, banned words that slipped in, and sentence length next to the
+   site's. Words already in the title or address (a town name) don't count. Both routes return it as `voice`; each
+   result shows it ("Written in the site voice (not confirmed) · Uses the site's own words: … · No banned words").
+
+**Known issues.**
+- The proof only sees words. A voice can show in tone with none of the site's words; the line says so instead of
+  claiming more.
+- Voice cards live in `server/data/voices` (git-ignored), so on Render they are wiped by each deploy. Rebuild costs
+  about $0.01 a site.
+- An unconfirmed card is still used when the switch is on (the result says "not confirmed").

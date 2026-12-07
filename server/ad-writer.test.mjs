@@ -129,3 +129,17 @@ test('from a campaign: facts instead of article text, and they reach the AI', as
   assert.match(sent[0].body.input, /Article text: not available/);
   await assert.rejects(writeAds({ ...ARTICLE, text: '', context: 'too little' }, { llm, policy }), /at least 200 characters/);
 });
+
+test('with a voice card: the voice goes into the instructions and the reply says which of its words were used', async () => {
+  const voice = { site: 'example-site.pt', confirmed: true, pov: 'first person', sentence: { avg: 11, max: 20 }, humour: { kind: 'none' }, examples_on: ['We ate too much, again.'], examples_off: [], signature_phrases: [], hobby_words: ['Belém'], local_words: [], banned: [], never_does: [] };
+  const { llm, sent } = llmWith([GOOD]);
+  const r = await writeAds(ARTICLE, { llm, policy, voice });
+  assert.match(sent[0].body.instructions, /This site's voice \(confirmed by the owner\)/);
+  assert.match(sent[0].body.instructions, /We ate too much, again\./);
+  assert.equal(r.voice.confirmed, true);
+  assert.ok(Array.isArray(r.voice.words) && Array.isArray(r.voice.banned));
+  const { llm: llm2, sent: sent2 } = llmWith([GOOD]);
+  const r2 = await writeAds(ARTICLE, { llm: llm2, policy });
+  assert.doesNotMatch(sent2[0].body.instructions, /This site's voice/);
+  assert.equal(r2.voice, null, 'no card, no voice claim');
+});

@@ -2,95 +2,11 @@
 // article (each a different format: story photo, list cover, notes screenshot, sign in the scene...), checks their
 // words before paying for pictures, makes one image per concept and a strict judge checks each one.
 // Failed images are made again once. "Use" puts the image in the preview and in Meta's "New campaign" form.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pill } from '../ui';
 import { useApp } from '../state';
-import { imagesApi, imageUrl, offerMetaDraft, voiceApi, type MadeImage, type MakeImagesResult, type MetaDraftAd, type VoiceCard } from './api';
-
-/** The site's voice card: how it writes, quoted from its own pages. The owner checks it and says yes. */
-function VoicePanel({ url }: { url: string }) {
-  const { toast } = useApp();
-  const [card, setCard] = useState<VoiceCard | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState('');
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!url) return;
-    voiceApi
-      .get(url)
-      .then((r) => {
-        setCard(r.card ?? null);
-        setOpen(!r.card || !r.card.confirmed);
-      })
-      .catch(() => setCard(null));
-  }, [url]);
-  if (!url) return null;
-  const build = async () => {
-    setBusy(true);
-    const r = await voiceApi.build(url);
-    setBusy(false);
-    if (r.card) {
-      setCard(r.card);
-      setOpen(true);
-    }
-    toast(r.summary);
-  };
-  const confirm = async () => {
-    setBusy(true);
-    const r = await voiceApi.confirm({ url, notes: note });
-    setBusy(false);
-    if (r.card) setCard(r.card);
-    toast(r.summary);
-  };
-  return (
-    <details className="gen-facts voice-card" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary>
-        Site voice {card ? <Pill tone={card.confirmed ? 'ok' : 'warn'}>{card.confirmed ? 'Confirmed' : 'Not confirmed'}</Pill> : <span className="small muted">· none yet</span>}
-      </summary>
-      {!card && <p className="small muted">Read the site's own pages once and describe how it writes, with real sentences from the site, so ads sound like you and not like an AI. About $0.01.</p>}
-      {card && (
-        <div className="small">
-          {card.source === 'sample' && <p className="warn-text">Built from made-up sample text, so this is an AI-written voice. Test with a real site.</p>}
-          <p>
-            <b>Speaks as</b> {card.pov} · sentences about {card.sentence.avg} words · <b>humour:</b> {card.humour.kind}
-          </p>
-          {card.examples_on.length > 0 && (
-            <>
-              <b>Sounds like this (from your pages)</b>
-              <ul>{card.examples_on.map((e) => <li key={e}>“{e}”</li>)}</ul>
-            </>
-          )}
-          {card.examples_off.length > 0 && (
-            <>
-              <b>Not like this</b>
-              <ul className="muted">{card.examples_off.map((e) => <li key={e}>“{e}”</li>)}</ul>
-            </>
-          )}
-          {card.signature_phrases.length > 0 && <p><b>Your phrases:</b> {card.signature_phrases.join(' · ')}</p>}
-          {[...card.hobby_words, ...card.local_words].length > 0 && <p><b>Your words:</b> {[...card.hobby_words, ...card.local_words].join(', ')}</p>}
-          <p><b>Photos:</b> {card.visual.known ? `${card.visual.subjects.join(', ')}; people: ${card.visual.people || 'not clear'}` : 'not known yet'}</p>
-          {card.warnings.length > 0 && <ul className="warn-text">{card.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
-          {card.questions.length > 0 && (
-            <>
-              <b>Questions for you</b>
-              <ul>{card.questions.map((q) => <li key={q}>{q}</li>)}</ul>
-            </>
-          )}
-          {!card.confirmed && (
-            <label className="block">
-              Your answers or corrections (optional)
-              <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={600} />
-            </label>
-          )}
-        </div>
-      )}
-      <div className="gen-actions">
-        <button className="btn sm" disabled={busy} onClick={build}>{busy ? 'Working…' : card ? 'Read the site again' : 'Build the voice card'}</button>
-        {card && !card.confirmed && <button className="btn sm primary" disabled={busy} onClick={confirm}>Sounds like us</button>}
-      </div>
-    </details>
-  );
-}
+import { imagesApi, imageUrl, offerMetaDraft, type MadeImage, type MakeImagesResult, type MetaDraftAd } from './api';
+import { VoiceProof } from './SiteVoice';
 
 async function asDraftImage(id: string) {
   const r = await fetch(imageUrl(id));
@@ -151,16 +67,18 @@ function ImageCard({ img, chosen, onUse }: { img: MadeImage; chosen: boolean; on
   );
 }
 
-export function ImageMaker({ title, url, context, language, ad, onUse }: { title: string; url: string; context: string; language: string; ad?: MetaDraftAd; onUse: (id: string) => void }) {
+export function ImageMaker({ title, url, context, language, ad, onUse, useVoice, hasVoice }: { title: string; url: string; context: string; language: string; ad?: MetaDraftAd; onUse: (id: string) => void; useVoice: boolean; hasVoice: boolean }) {
   const { toast } = useApp();
   const [busy, setBusy] = useState(false);
   const [r, setR] = useState<MakeImagesResult | null>(null);
+  const [asked, setAsked] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
 
   const make = async () => {
     setBusy(true);
     setR(null);
-    const out = await imagesApi.make({ title, text: '', url, context, language, headline: ad?.headline });
+    setAsked(useVoice);
+    const out = await imagesApi.make({ title, text: '', url, context, language, headline: ad?.headline, useVoice });
     setR(out);
     setBusy(false);
   };
@@ -180,12 +98,13 @@ export function ImageMaker({ title, url, context, language, ad, onUse }: { title
   const passed = images.filter((i) => i.pass).length;
   return (
     <div className="img-maker">
-      <div className="img-maker-head">
-        <h3>Ads for this article</h3>
-        <span className="small muted">4 different ideas · ideas first, then the shape</span>
+      {!r && !busy && <p className="step-lead">The AI finds 12–15 ideas in the article (who it's for, why they'd care), keeps the 4 most different, picks a photo and a scene for each, checks the words against the article, then makes one picture each.</p>}
+      <div className="gen-actions">
+        <button className={r ? 'btn' : 'btn primary'} disabled={busy} onClick={make}>
+          {busy ? 'Making ads…' : r ? 'Make 4 new image ads' : 'Make 4 image ads'}
+        </button>
+        <span className="small muted">{useVoice && hasVoice ? 'With the site voice' : 'Without the site voice'} · about $0.20–0.45 · the AI spending cap applies</span>
       </div>
-      <VoicePanel url={url} />
-      {!r && !busy && <p className="small muted">The AI first finds 12–15 different ideas in this article (who it's for, why they'd care), keeps the 4 most different, then picks a shape and a scene for each, checks the words, and makes one image each. Words come from the article only, in the site's voice if it has a voice card.</p>}
       {busy && (
         <div className="gen-busy">
           <span className="spinner" aria-hidden /> Finding ideas, choosing shapes and scenes, checking the words against the article, then making one image each. About a minute…
@@ -195,6 +114,7 @@ export function ImageMaker({ title, url, context, language, ad, onUse }: { title
       {r?.sample && <p className="warn-text small">Made from a made-up sample article (“{r.sample.title}”). Some facts in it are invented for testing: don't run these ads.</p>}
       {r?.kind === 'site' && <p className="small muted">No article was read, so these sell the site itself. Ads for one real article usually do better.</p>}
       {r?.plan?.timingProblem && <p className="warn-text small">Timing: {r.plan.timingProblem}</p>}
+      {r?.ok && <VoiceProof v={r.voice} asked={asked} />}
       {images.length > 0 && (
         <>
           <div className="writer-status">
@@ -235,12 +155,6 @@ export function ImageMaker({ title, url, context, language, ad, onUse }: { title
           </ul>
         </details>
       )}
-      <div className="gen-actions">
-        <button className="btn" disabled={busy} onClick={make}>
-          {busy ? 'Making ads…' : r ? 'Make 4 new ads' : 'Make 4 ads'}
-        </button>
-        <span className="small muted">About $0.20–0.45 a click; the AI spending cap applies.</span>
-      </div>
     </div>
   );
 }

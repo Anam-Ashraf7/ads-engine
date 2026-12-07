@@ -72,7 +72,7 @@ export function WriterResult({ r, platform, url, siteName, image }: { r: WriteAd
       <div className="writer-status">
         <Pill tone={!r.written ? 'danger' : findings.length ? 'warn' : 'ok'}>{status}</Pill>
         <span className="small muted">
-          {gAd ? `${gAd.headlines.length} headlines · ${gAd.descriptions.length} descriptions` : `${metas.length} versions`}{r.written ? ' · passed our length and policy checks' : ''} · cost ${(r.usd ?? 0).toFixed(4)}
+          {gAd ? `${gAd.headlines.length} headlines · ${gAd.descriptions.length} descriptions` : `${metas.length} version${metas.length === 1 ? '' : 's'}`}{r.written ? ' · passed our length and policy checks' : ''} · cost ${(r.usd ?? 0).toFixed(4)}
         </span>
       </div>
 
