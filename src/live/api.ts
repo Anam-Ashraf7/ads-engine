@@ -235,6 +235,85 @@ export interface WriteAdResult extends StepResult {
 export const writerApi = {
   write: (b: { title: string; text: string; url?: string; context?: string; language: string; platform: 'google' | 'meta'; countries: string[] }) => call('POST', '/ai/write-ad', b) as Promise<WriteAdResult>,
 };
+// ---------- AI image maker (server/image-maker.mjs): article in, 4 judged Meta images out ----------
+export interface MadeImage {
+  id: string | null;
+  format: string;
+  formatName: string;
+  angle: string;
+  ratio: '4:5';
+  attempt: number;
+  pass: boolean | null; // null = not judged (the judge is off by default)
+  textOk?: boolean | null; // judge off: true = every word right; false = wrong/extra words; null = check broke
+  why: string[];
+  critique: string;
+  textSeen: string[];
+  words: string[];
+  score: number | null;
+  usd: number;
+}
+/** The layers of one ad idea (server/ad-creative.mjs): who, why, hook, the fact it rests on, slot and scene. */
+export interface AdLayers { reader: string; awareness: string; angle: string; hook: string; factQuote: string; pull?: number; typicality: number; slot: 'fit' | 'open' | 'random'; world: string | null }
+export interface AdConcept { format: string; shape_name?: string; angle: string; headline: string; lines: string[]; picture: string; layout: string; why: string; layers?: AdLayers }
+export interface MakeImagesResult extends StepResult {
+  plan?: { concepts: AdConcept[]; timingProblem: string; factsUsed: string[] };
+  dropped?: { format: string; words: string[]; why: string[] }[];
+  images?: MadeImage[];
+  kind?: 'article' | 'site';
+  sample?: { title: string; url: string } | null;
+  fromPhoto?: string | null;
+  photoNote?: string | null;
+  model?: string;
+  judged?: boolean;
+  judgeModel?: string | null;
+  judgeVersion?: string | null;
+  usd?: number;
+}
+export const imageUrl = (id: string) => `/api/ai/images/${id}.jpg`;
+export const imagesApi = {
+  make: (b: { title: string; text: string; url?: string; context?: string; language: string; headline?: string }) => call('POST', '/ai/make-images', b) as Promise<MakeImagesResult>,
+};
+/** A site's voice card (server/ad-creative.mjs): how the site writes, quoted from its own pages. */
+export interface VoiceCard {
+  site: string;
+  builtAt: string;
+  source: 'site' | 'sample';
+  confirmed: boolean;
+  pov: string;
+  sentence: { avg: number; max: number };
+  humour: { kind: string; evidence: string[] };
+  signature_phrases: string[];
+  hobby_words: string[];
+  local_words: string[];
+  banned: string[];
+  never_does: string[];
+  examples_on: string[];
+  examples_off: string[];
+  visual: { known: boolean; subjects: string[]; people: string; light: string; never_show: string[] };
+  questions: string[];
+  warnings: string[];
+  owner_notes?: string;
+}
+export interface VoiceCardResult { ok: boolean; summary: string; site?: string; card?: VoiceCard | null; usd?: number }
+export const voiceApi = {
+  get: (url: string) => call('GET', `/ai/voice-card?url=${encodeURIComponent(url)}`) as Promise<VoiceCardResult>,
+  build: (url: string) => call('POST', '/ai/voice-card', { url }) as Promise<VoiceCardResult>,
+  confirm: (b: { url: string; banned?: string[]; never_does?: string[]; notes?: string }) => call('POST', '/ai/voice-card/confirm', b) as Promise<VoiceCardResult>,
+};
+/** Hand-off from the image maker to Meta's "New campaign" form (Meta tab): the chosen image and the ad text. */
+export interface MetaDraft { link: string; primaryText: string; headline: string; description: string; image: { type: string; data: string; name: string; size: number } }
+let metaDraft: MetaDraft | null = null;
+export const NEW_META_CAMPAIGN_EVENT = 'ae:new-meta-campaign-from-draft';
+export function offerMetaDraft(d: MetaDraft) {
+  metaDraft = d;
+  window.dispatchEvent(new Event(NEW_META_CAMPAIGN_EVENT));
+}
+export function takeMetaDraft(): MetaDraft | null {
+  const d = metaDraft;
+  metaDraft = null;
+  return d;
+}
+
 /** Hand-off from the ad writer to the "New campaign" form: the writer leaves a draft here and fires the event. */
 export interface CampaignDraft { name: string; finalUrl: string; headlines: string[]; descriptions: string[]; path1: string; path2: string; language: string; countries: string[] }
 let campaignDraft: CampaignDraft | null = null;

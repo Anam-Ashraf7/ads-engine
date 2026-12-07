@@ -41,20 +41,23 @@ const ERRORS = {
  */
 export function createJev(cfg = jevConfig(), fetchImpl = fetch) {
   const fail = (code, message) => Object.assign(new Error(message), { code });
-  async function ask(state, questions) {
+  /** opts.assets: images, as { <ref>: { type: 'image', format: 'jpg'|'png', data_base64 } } (https://docs.typesafe.ai/images.md).
+   *  Sending images turns on TypeSafe's experimental image mode (header TypeSafe-Danger-Zone-Images). */
+  async function ask(state, questions, opts = {}) {
     if (!cfg.key) throw fail('off', 'Jev is off (no TYPESAFE_API_KEY).');
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), cfg.timeoutMs);
+    const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? cfg.timeoutMs);
+    const images = opts.assets && Object.keys(opts.assets).length > 0;
     let r;
     try {
       r = await fetchImpl(cfg.url, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: cfg.model, state, questions }),
+        headers: { Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json', ...(images ? { 'TypeSafe-Danger-Zone-Images': 'true' } : {}) },
+        body: JSON.stringify({ model: cfg.model, state, questions, ...(images ? { assets: opts.assets } : {}) }),
         signal: ctrl.signal,
       });
     } catch (err) {
-      throw err?.name === 'AbortError' ? fail('timeout', `TypeSafe did not answer within ${cfg.timeoutMs / 1000} s.`) : fail('network', `Can't reach TypeSafe: ${err?.message ?? err}`);
+      throw err?.name === 'AbortError' ? fail('timeout', `TypeSafe did not answer within ${(opts.timeoutMs ?? cfg.timeoutMs) / 1000} s.`) : fail('network', `Can't reach TypeSafe: ${err?.message ?? err}`);
     } finally {
       clearTimeout(timer);
     }

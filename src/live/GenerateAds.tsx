@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal, Pill } from '../ui';
 import { WriterResult } from './AdWriter';
+import { ImageMaker } from './ImageMaker';
 import { writerApi, type GoogleDraftAd, type MetaDraftAd, type WriteAdResult } from './api';
 import type { Campaign, Country, Site } from '../data/mock';
 import type { MetaCampaign } from '../data/meta';
@@ -116,6 +117,7 @@ export function GenerateAdsModal({ briefs, onClose }: { briefs: AdBrief[]; onClo
   const [results, setResults] = useState<Record<number, WriteAdResult | null>>({});
   const [busyFor, setBusyFor] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
+  const [image, setImage] = useState<string | null>(null);
   const started = useRef<Set<number>>(new Set());
   const language = LANG[brief.site.country];
   const r = results[which] ?? null;
@@ -139,6 +141,7 @@ export function GenerateAdsModal({ briefs, onClose }: { briefs: AdBrief[]; onClo
   }, [which]);
 
   const page = r?.page as { read: boolean; reason: string | null; words: number } | null | undefined;
+  const sample = (r as { sample?: { title: string } | null } | null)?.sample;
   return (
     <Modal title={`New ads for ${brief.what.replace(/^(campaign|site) /, '')}`} onClose={onClose} wide>
       <div className="gen-ads">
@@ -159,13 +162,33 @@ export function GenerateAdsModal({ briefs, onClose }: { briefs: AdBrief[]; onClo
             <span className="spinner" aria-hidden /> Writing the ads, then checking them against Google's and Meta's rules…
           </div>
         )}
-        {r && !r.ok && <p className="warn-text">{r.summary}</p>}
-        {r?.ok && <WriterResult r={r} platform={brief.platform} url={brief.url} siteName={brief.site.name} />}
+        {r && !r.ok && (
+          <p className="warn-text">
+            {r.summary}
+            {/200 characters/.test(r.summary ?? '') && (
+              <span className="small">
+                {' '}This site has no article we can read: sample sites aren't real, and 160 of them have made-up articles. Sites named after real people, teams, museums, universities or branded events have none on purpose. Try one of those, or a real site.
+              </span>
+            )}
+          </p>
+        )}
+        {r?.ok && <WriterResult r={r} platform={brief.platform} url={brief.url} siteName={brief.site.name} image={brief.platform === 'meta' ? image : null} />}
+        {r?.ok && brief.platform === 'meta' && (
+          <ImageMaker
+            title={brief.title}
+            url={brief.url}
+            context={brief.facts.map((f) => `${f.label}: ${f.value}`).join('; ')}
+            language={language}
+            ad={(r.results ?? []).find((x) => x.policy?.ok)?.ad as MetaDraftAd | undefined}
+            onUse={setImage}
+          />
+        )}
         <details className="gen-facts">
           <summary>What the AI was given ({brief.facts.length + 1} facts)</summary>
           <ul>
             <li>
               <b>Article page:</b> <span className="mono">{brief.url}</span>
+              {sample && <span className="muted small"> (sample site: used the made-up article “{sample.title}”)</span>}
               {page && (page.read ? <Pill tone="ok">read, {page.words} words</Pill> : <span className="muted small"> (not read: {page.reason})</span>)}
             </li>
             {brief.facts.map((f) => (

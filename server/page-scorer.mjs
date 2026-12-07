@@ -7,6 +7,7 @@
 //
 // Result: verdict ok | warn | fail, the findings behind it, and the measurements, so a person can see why.
 import { hits, NEGATIVE_EVENTS, SOCIAL_ISSUES } from './policy-words.mjs';
+import { photoFromHtml } from './image-maker.mjs';
 
 export const THRESHOLDS = {
   minWords: 300, // below: fail (thin page)
@@ -141,7 +142,7 @@ export function createPageScorer({ sites, fetchImpl = fetch }) {
       if (!r.ok) return { ok: false, reason: `the page answered HTTP ${r.status}` };
       const html = (await r.text()).slice(0, MAX_HTML);
       const title = decode(first(html, /<h1[^>]*>([\s\S]*?)<\/h1>/i).replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim() || decode(first(html, /<title[^>]*>([\s\S]*?)<\/title>/i)).trim();
-      return { ok: true, url: r.url || u.href, title, text: mainText(html) };
+      return { ok: true, url: r.url || u.href, title, text: mainText(html), photo: photoFromHtml(html, r.url || u.href) };
     } catch (err) {
       return { ok: false, reason: `could not open it (${String(err?.message ?? err).slice(0, 80)})` };
     }

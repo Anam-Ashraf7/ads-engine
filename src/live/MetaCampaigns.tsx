@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../state';
 import { Act, Card, Modal, Pill } from '../ui';
-import { metaApi, policyNote, money, type MetaHealth, type MetaLiveCampaign as MetaCampaign, type StepResult } from './api';
+import { metaApi, policyNote, money, NEW_META_CAMPAIGN_EVENT, type MetaHealth, type MetaLiveCampaign as MetaCampaign, type StepResult } from './api';
 import { AddMetaAdModal, NewMetaCampaignModal } from './MetaCreateForms';
 
 function useMetaHealth() {
@@ -58,6 +58,12 @@ export function MetaCampaigns() {
   useEffect(() => {
     if (enabled) load();
   }, [enabled, load]);
+  // The image maker's "Use" opens the same form, filled in, when this box is on screen.
+  useEffect(() => {
+    const open = () => setCreating(true);
+    window.addEventListener(NEW_META_CAMPAIGN_EVENT, open);
+    return () => window.removeEventListener(NEW_META_CAMPAIGN_EVENT, open);
+  }, []);
 
   if (!health?.enabled) return null;
   const noPage = health.pageConfigured ? undefined : 'Set META_PAGE_ID on the server: every Meta ad runs from a Facebook Page';

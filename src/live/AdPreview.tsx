@@ -2,7 +2,7 @@
 // close mock-ups for reading the ad in place, not exact copies of either platform: Google and Meta decide the final
 // layout, and Google mixes the headlines and descriptions itself.
 import { useState } from 'react';
-import type { GoogleDraftAd, MetaDraftAd } from './api';
+import { imageUrl, type GoogleDraftAd, type MetaDraftAd } from './api';
 
 function hostOf(url?: string) {
   try {
@@ -63,8 +63,8 @@ export function GooglePreview({ ad, url, siteName }: { ad: GoogleDraftAd; url?: 
   );
 }
 
-/** A feed post as Facebook and Instagram show link ads. The picture is a placeholder until the image maker exists. */
-export function MetaPreview({ ad, url, siteName, n }: { ad: MetaDraftAd; url?: string; siteName?: string; n: number }) {
+/** A feed post as Facebook and Instagram show link ads. The picture is the one chosen in the image maker, or a placeholder. */
+export function MetaPreview({ ad, url, siteName, n, image }: { ad: MetaDraftAd; url?: string; siteName?: string; n: number; image?: string | null }) {
   const host = hostOf(url);
   const name = siteName || nameOf(host);
   return (
@@ -81,10 +81,14 @@ export function MetaPreview({ ad, url, siteName, n }: { ad: MetaDraftAd; url?: s
           </span>
         </div>
         <div className="mp-text">{ad.primaryText}</div>
-        <div className="mp-image">
-          <span>{name}</span>
-          <small>Picture from the article (the image maker comes next)</small>
-        </div>
+        {image ? (
+          <img className="mp-photo" src={imageUrl(image)} alt="The chosen ad image" />
+        ) : (
+          <div className="mp-image">
+            <span>{name}</span>
+            <small>Picture: make images below, then choose one with “Use”</small>
+          </div>
+        )}
         <div className="mp-link">
           <span>
             <span className="mp-host">{host.toUpperCase()}</span>

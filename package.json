@@ -22,7 +22,8 @@
     "test:page": "node --test server/page-scorer.test.mjs",
     "test:access": "node --test server/access.test.mjs",
     "test:policy-ai": "node --test server/policy-ai.test.mjs",
-    "test:writer": "node --test server/ad-writer.test.mjs"
+    "test:writer": "node --test server/ad-writer.test.mjs",
+    "test:images": "node --test server/image-maker.test.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.16",

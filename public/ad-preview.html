@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ad preview</title>
+<style>
+  :root { --bg: #f0f2f5; --card: #fff; --ink: #050505; --muted: #65676b; --line: #e4e6eb; --btn: #e4e6eb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.35 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .wrap { max-width: 1020px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .note { color: var(--muted); margin: 0 0 20px; font-size: 13px; }
+  .row { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  .col { flex: 1 1 380px; max-width: 470px; }
+  .label { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
+  .label span { font-weight: 400; color: var(--muted); }
+  .post { background: var(--card); border-radius: 8px; box-shadow: 0 1px 2px rgba(0,0,0,.15); overflow: hidden; }
+  .head { display: flex; gap: 8px; align-items: center; padding: 12px 16px 8px; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; background: #1f4d3a; color: #fff; display: grid; place-items: center; font-weight: 700; }
+  .name { font-weight: 600; font-size: 15px; }
+  .sp { color: var(--muted); font-size: 13px; }
+  .primary { padding: 0 16px 12px; white-space: pre-line; }
+  .img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; background: #ddd; }
+  .card { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: #f7f8fa; border-top: 1px solid var(--line); }
+  .card .t { flex: 1; min-width: 0; }
+  .domain { color: var(--muted); font-size: 12px; text-transform: uppercase; }
+  .headline { font-weight: 600; font-size: 16px; }
+  .desc { color: var(--muted); font-size: 14px; }
+  .cta { background: var(--btn); border-radius: 6px; padding: 8px 12px; font-weight: 600; font-size: 14px; white-space: nowrap; }
+  .why { margin-top: 10px; font-size: 13px; color: #333; background: #fff; border-radius: 8px; padding: 10px 12px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .why b { display: block; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>How one ad looks under the new standard</h1>
+  <p class="note">Mock Facebook feed. Article: "Buying Your First Classic Car: 9 Checks Before You Hand Over the Money" (a made-up sample article; don't run these). Both images were made by our image model today ($0.04 each). The text around them is what our ad writer would fill in.</p>
+  <div class="row">
+    <div class="col">
+      <p class="label">Kind A: the picture is the ad <span>(like NYT, Riviera Edition)</span></p>
+      <div class="post">
+        <div class="head"><div class="avatar">CV</div><div><div class="name">ClassicCarsVoices</div><div class="sp">Sponsored</div></div></div>
+        <div class="primary">Rust first, everything else second.
+
+Check 1 needs a small magnet. Checks 2 to 9 are in the guide, before you hand over the money.</div>
+        <img class="img" src="/api/ai/images/7df6e22d-55c5-438d-8b99-850a03c352f4.jpg" alt="Rust bubbling under the paint of a green classic car's wheel arch">
+        <div class="card"><div class="t"><div class="domain">classiccarsvoices.co.uk</div><div class="headline">9 checks before you buy a classic car</div><div class="desc">Free guide · 4-min read</div></div><div class="cta">Learn more</div></div>
+      </div>
+      <div class="why"><b>Why it works</b>No words on the picture. Rust bubbling under the paint is the problem the reader fears, shown close-up, so a car person stops. The words sit where Meta puts them. The post text teases check 1 and keeps the other 8 for the tap. Every fact is from the article.</div>
+    </div>
+    <div class="col">
+      <p class="label">Kind B: the words are the ad <span>(like newsletter text-thread ads)</span></p>
+      <div class="post">
+        <div class="head"><div class="avatar">CV</div><div><div class="name">ClassicCarsVoices</div><div class="sp">Sponsored</div></div></div>
+        <div class="primary">The magnet trick, and 8 more checks to do before you hand over the money.</div>
+        <img class="img" src="/api/ai/images/72125390-f2dd-4f38-a709-96c7e2401e60.jpg" alt="Text thread: wait, you're buying a classic car?? / viewing it saturday / bring a small magnet / a magnet? why / trust me. read check 1 before you go">
+        <div class="card"><div class="t"><div class="domain">classiccarsvoices.co.uk</div><div class="headline">Why buyers bring a magnet</div><div class="desc">9 checks before you buy a classic</div></div><div class="cta">Learn more</div></div>
+      </div>
+      <div class="why"><b>Why it works</b>It looks like a friend's chat, not an ad, so it gets read. It names the reader's moment ("viewing it saturday"). "A magnet? why" is a question only the tap answers. Every fact is from the article: the magnet tip is check 1.</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

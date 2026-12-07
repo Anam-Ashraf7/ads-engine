@@ -59,7 +59,7 @@ function why(d: Record<string, unknown>) {
 
 /** What the AI wrote, after our checks: the ad as people will see it first, then the details folded underneath.
  * Used by this card and by "Generate ads" on campaign and site pages. */
-export function WriterResult({ r, platform, url, siteName }: { r: WriteAdResult; platform: 'google' | 'meta'; url?: string; siteName?: string }) {
+export function WriterResult({ r, platform, url, siteName, image }: { r: WriteAdResult; platform: 'google' | 'meta'; url?: string; siteName?: string; image?: string | null }) {
   const first = r.results?.[0];
   const gAd = platform === 'google' && r.platform === 'google' ? (first?.ad as GoogleDraftAd | undefined) : undefined;
   const metas = platform === 'meta' && r.platform === 'meta' ? (r.results ?? []) : [];
@@ -80,7 +80,7 @@ export function WriterResult({ r, platform, url, siteName }: { r: WriteAdResult;
       {metas.length > 0 && (
         <div className="meta-previews">
           {metas.map((x, i) => (
-            <MetaPreview key={i} ad={x.ad as MetaDraftAd} url={url} siteName={siteName} n={i + 1} />
+            <MetaPreview key={i} ad={x.ad as MetaDraftAd} url={url} siteName={siteName} n={i + 1} image={image} />
           ))}
         </div>
       )}

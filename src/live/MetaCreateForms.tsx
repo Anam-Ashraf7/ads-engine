@@ -2,7 +2,7 @@
 // ad, all paused) and a new ad in an existing campaign. The server checks everything again.
 import { useState } from 'react';
 import { Modal } from '../ui';
-import { metaApi, money, type StepResult } from './api';
+import { metaApi, money, takeMetaDraft, type StepResult } from './api';
 import { Problem } from './CreateForms';
 
 // Meta lists these as recommended lengths, not limits: longer text is cut off or folded behind "See more".
@@ -136,7 +136,11 @@ const advice = 'Avoid sensational text about deaths, accidents, illness or arres
 
 export function NewMetaCampaignModal({ maxDaily, currency, onClose, onDone }: { maxDaily: number; currency: string; onClose: () => void; onDone: (r: StepResult) => void }) {
   const [name, setName] = useState('');
-  const [d, setD] = useState<Draft>(empty);
+  // Filled in when the image maker's "Use" left a draft (image + ad text); empty otherwise.
+  const [d, setD] = useState<Draft>(() => {
+    const x = takeMetaDraft();
+    return x ? { ...empty, ...x } : empty;
+  });
   const [countries, setCountries] = useState<string[]>(['GB']);
   const [daily, setDaily] = useState(String(Math.min(3, maxDaily)));
   const [beneficiary, setBeneficiary] = useState('');

@@ -1,0 +1,7 @@
+{
+ "model": "gpt-image-2.6-flare",
+ "prompt": "Meta feed ad, 4:5 portrait. Photo: a hand holding a freshly grilled sardine on a slice of bread, close to the camera, at a busy outdoor food stall in a Lisbon riverside garden; blurred stalls and people behind (no clear faces). Shot on a phone by a visitor, candid and slightly imperfect, natural daylight, true-to-life colour (not saturated, not glossy, no HDR), a little grain, real textures. It must not look AI-made or like a stock photo.\nAcross the top, in a simple solid off-white band like a native social post, black bold sans-serif text, rendered exactly, nothing else written anywhere:\n\"Lisbon Food Festival is back\"\nand below it smaller: \"12–14 June · Belém gardens · free entry\"\nNo logo, no button, no arrows, no border.",
+ "size": "1024x1280",
+ "quality": "medium",
+ "output_format": "png"
+}

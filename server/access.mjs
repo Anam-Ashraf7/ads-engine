@@ -72,6 +72,11 @@ export async function classify(route, { method, body = {}, match = [], account }
   switch (route) {
     case 'write-ad': // costs a little AI money, never ad money; the AI spending cap still applies
       return { kind: 'write', min: 'operator', action: 'ai.write-ad' };
+    case 'make-images': // same: a little AI money (about $0.20 a click), capped, never ad money
+      return { kind: 'write', min: 'operator', action: 'ai.make-images' };
+    case 'voice-card-build': // one text call (about $0.01-0.02), capped
+    case 'voice-card-confirm': // the owner's yes and edits to the site's voice card
+      return { kind: 'write', min: 'operator', action: `ai.${route}` };
     case 'check-ad':
     case 'score-page':
       return { kind: 'read', min: 'viewer' };

@@ -1,0 +1,7 @@
+{
+ "model": "gpt-image-2.6-flare",
+ "prompt": "Meta feed ad, 4:5 portrait. Background: a real-looking phone photo of a Lisbon riverside garden on a sunny afternoon with wooden food stalls. Shot on a phone by a visitor, candid and slightly imperfect, natural daylight, true-to-life colour (not saturated, not glossy, no HDR), a little grain, real textures. It must not look AI-made or like a stock photo.\nIn the middle, slightly tilted, a printed paper postcard lying over the photo, cream paper with a stamp of a sardine and a simple postmark reading \"LISBOA\". On the left of the postcard, handwritten in dark blue ink, rendered exactly:\n\"60+ food stalls in Belém. 12–14 June. Free entry. Tram 15 stops at the gate.\"\nNo signature, no name, no logo, no button, nothing else written.",
+ "size": "1024x1280",
+ "quality": "medium",
+ "output_format": "png"
+}

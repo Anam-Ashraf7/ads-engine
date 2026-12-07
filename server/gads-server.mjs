@@ -31,6 +31,10 @@ import { checkAdPolicyAI } from './policy-ai.mjs';
 import { createJev, jevConfig } from './jev.mjs';
 import { createLedger, createOpenAI, writeAds, writerConfig } from './ad-writer.mjs';
 import { createPageScorer } from './page-scorer.mjs';
+import { createImageStore, fetchPhoto, makeImages } from './image-maker.mjs';
+import { buildVoiceCard, createVoiceStore, siteOf } from './ad-creative.mjs';
+import { publicSiteFacts } from './ad-material.mjs';
+import { loadSampleContent } from './sample-content.mjs';
 import { adOperation, campaignOperations, checkAd, checkCampaign, LIMITS } from './gads-create.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -138,7 +142,14 @@ const pageScorer = createPageScorer({ sites: SITES });
 /** AI ad writer (server/ad-writer.mjs): OpenAI writes ad text from an article; our checks trim it, then the policy check runs. */
 const writerCfg = writerConfig({ ...rawEnv, ...process.env });
 if (writerCfg.key) SECRETS.push(writerCfg.key);
-const writer = writerCfg.key ? createOpenAI(writerCfg, { ledger: createLedger(resolve(HERE, 'logs', 'ai-spend.jsonl'), writerCfg.capUsd) }) : null;
+const aiLedger = createLedger(resolve(HERE, 'logs', 'ai-spend.jsonl'), writerCfg.capUsd);
+const writer = writerCfg.key ? createOpenAI(writerCfg, { ledger: aiLedger }) : null;
+// AI image maker (server/image-maker.mjs): same key, same spending cap. Our own copy of each image is kept here.
+const imageStore = createImageStore(resolve(HERE, 'data', 'images'));
+// Each site's voice card (server/ad-creative.mjs): how it writes, from its own pages; the owner confirms it.
+const voiceStore = createVoiceStore(resolve(HERE, 'data', 'voices'));
+// Made-up articles for the sample sites, used only when a page can't be read (server/sample-content.mjs).
+const samples = loadSampleContent(resolve(HERE, 'sample-content.json'));
 console.log(writer ? `AI ad writer: on (OpenAI ${writerCfg.model}, spending cap $${writerCfg.capUsd}).` : 'AI ad writer: off (no OPENAI_API_KEY).');
 
 let meta = null;
@@ -915,8 +926,84 @@ const ROUTES = [
         title = page.title || title;
       }
     }
+    const sample = !page?.ok && text.trim().length < 200 && b.url ? samples.find(b.url) : null;
+    if (sample) {
+      text = sample.text;
+      title = sample.title;
+    }
     const r = await writeAds({ title, text, context: b.context, url: b.url, language: b.language, platform: b.platform === 'meta' ? 'meta' : 'google', countries: Array.isArray(b.countries) ? b.countries : [] }, { llm: writer, policy });
-    return { ...r, ok: true, written: r.ok, httpStatus: 200, page: page && { read: page.ok, reason: page.reason ?? null, words: page.ok ? page.text.split(/\s+/).length : 0 } };
+    return { ...r, ok: true, written: r.ok, httpStatus: 200, page: page && { read: page.ok, reason: page.reason ?? null, words: page.ok ? page.text.split(/\s+/).length : 0 }, sample: sample && { title: sample.title, url: sample.url } };
+  }],
+  ['POST', /^\/api\/ai\/make-images$/, 'make-images', async (cid, m, b) => {
+    if (!writer) throw refuse(409, 'The AI image maker is off: add OPENAI_API_KEY in the server settings.');
+    // Same as the writer: read the article page ourselves (our own sites only), and take its main photo.
+    let text = String(b.text ?? '');
+    let title = String(b.title ?? '');
+    let photoUrl = null;
+    let photoReason = null;
+    let kind = 'site';
+    if (b.url) {
+      const page = await pageScorer.read(b.url);
+      if (page.ok) {
+        if (text.trim().length < 200) text = page.text;
+        kind = 'article';
+        title = page.title || title;
+        photoUrl = page.photo;
+        if (!photoUrl) photoReason = 'the article page has no main photo (og:image)';
+      } else photoReason = `the article page was not read: ${page.reason}`;
+    } else photoReason = 'no article address';
+    const sample = kind === 'site' && text.trim().length < 200 && b.url ? samples.find(b.url) : null;
+    if (sample) {
+      text = sample.text;
+      title = sample.title;
+      kind = 'article';
+      photoReason = 'a made-up sample article has no photo';
+    }
+    // No article text: the campaign facts stand in, as for the writer.
+    // No article: only what the site IS may become ad material. Campaign facts (audience, radius, A/B results) are ours,
+    // not the reader's, and once ended up printed on images ("Version B had a 1.31% click rate", "within 15 km").
+    const siteFacts = publicSiteFacts(b.context);
+    if (text.trim().length < 200 && siteFacts.length >= 60) text = [text, siteFacts].join(' ').trim();
+    const photo = photoUrl ? await fetchPhoto(photoUrl) : { ok: false, reason: photoReason };
+    const voice = voiceStore.get(siteOf(b.url));
+    const r = await makeImages({ kind, sample: !!sample, title, text, language: b.language, headline: b.headline, url: b.url, photo }, { llm: writer, key: writerCfg.key, ledger: aiLedger, store: imageStore, voice, judge: process.env.IMAGE_JUDGE === 'on' });
+    return { ...r, sample: sample && { title: sample.title, url: sample.url }, httpStatus: 200 };
+  }],
+  // The site's voice card: GET shows it, POST builds it from the site's own pages (one text call, about $0.01-0.02),
+  // POST .../confirm stores the owner's yes (and their edits to banned words / never-does / answers).
+  ['GET', /^\/api\/ai\/voice-card$/, 'voice-card', async (cid, m, b, url) => {
+    const site = siteOf(url?.searchParams?.get('url'));
+    if (!site) throw refuse(400, 'Give the site or article address (?url=...).');
+    const card = voiceStore.get(site);
+    return { ok: true, httpStatus: 200, site, card, summary: card ? `Voice card for ${site}${card.confirmed ? ' (confirmed)' : ' (not confirmed yet)'}.` : `No voice card for ${site} yet.` };
+  }],
+  ['POST', /^\/api\/ai\/voice-card$/, 'voice-card-build', async (cid, m, b) => {
+    if (!writer) throw refuse(409, 'The AI is off: add OPENAI_API_KEY in the server settings.');
+    const site = siteOf(b.url);
+    if (!site) throw refuse(400, 'Give the site or article address.');
+    let pages = samples.pagesOf(site);
+    const sample = !!pages;
+    if (!pages) {
+      // A real site: its home page and the given page, read by our own reader (our sites only).
+      pages = [];
+      for (const [kind, u] of [['home', `https://${site}/`], ['post', b.url]]) {
+        const p = await pageScorer.read(u);
+        if (p.ok && !pages.some((x) => x.url === p.url)) pages.push({ kind, title: p.title, url: p.url, text: p.text });
+      }
+      if (!pages.length) throw refuse(409, `None of the site's pages could be read, so its voice can't be described.`);
+    }
+    const { card, usd } = await buildVoiceCard({ site, pages, sample }, { llm: writer, model: 'gpt-6.1-terra', effort: 'low' });
+    voiceStore.save(card);
+    return { ok: true, httpStatus: 200, site, card, usd, summary: `Voice card built for ${site} from ${pages.length} pages. Cost $${usd.toFixed(4)}.${card.warnings.length ? ` Notes: ${card.warnings.join('; ')}.` : ''}` };
+  }],
+  ['POST', /^\/api\/ai\/voice-card\/confirm$/, 'voice-card-confirm', async (cid, m, b) => {
+    const site = siteOf(b.url);
+    const card = voiceStore.get(site);
+    if (!card) throw refuse(404, `No voice card for ${site || 'that address'} yet.`);
+    const list = (v, max) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean).slice(0, max) : null);
+    const next = { ...card, confirmed: true, confirmedAt: new Date().toISOString(), banned: list(b.banned, 20) ?? card.banned, never_does: list(b.never_does, 8) ?? card.never_does, owner_notes: String(b.notes ?? card.owner_notes ?? '').slice(0, 600) };
+    voiceStore.save(next);
+    return { ok: true, httpStatus: 200, site, card: next, summary: `Voice card for ${site} confirmed.` };
   }],
   ...(sitesProblem ? [['POST', /^\/api\/checks\/page$/, 'score-page', () => Promise.reject(Object.assign(new Error(`Site list problem: ${sitesProblem}`), { httpCode: 409 }))]] : pageScorer.routes),
   ...(adsense?.routes ?? [['GET', /^\/api\/adsense\/health$/, 'adsense-health', () => ({ ok: false, enabled: true, httpStatus: 200, summary: `AdSense settings problem: ${adsenseProblem}` })]]),
@@ -933,6 +1020,14 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
   if (await access.gate(req, res, url)) return;
   if (!url.pathname.startsWith('/api/')) return serveDashboard(req, res, url, resolve(HERE, '..', 'dist'));
+  // Ad images we made (server/image-maker.mjs). Behind the same login as everything else.
+  const img = req.method === 'GET' && /^\/api\/ai\/images\/([0-9a-f-]{36})\.jpg$/.exec(url.pathname);
+  if (img) {
+    const file = imageStore.path(img[1]);
+    if (!file) return send(res, 404, { ok: false, summary: 'No such image.' });
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400' });
+    return res.end(readFileSync(file));
+  }
   const route = ROUTES.find(([m, re]) => m === req.method && re.test(url.pathname));
   if (!route) return send(res, 404, { ok: false, summary: `No such endpoint: ${req.method} ${url.pathname}` });
   let body = {};

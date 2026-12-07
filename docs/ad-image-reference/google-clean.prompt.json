@@ -1,0 +1,7 @@
+{
+ "model": "gpt-image-2.6-flare",
+ "prompt": "Square photo for a display ad. A hand holding a freshly grilled sardine on bread at a busy outdoor food stall in a Lisbon riverside garden, stalls and people blurred behind, no clear faces. Shot on a phone by a visitor, candid and slightly imperfect, natural daylight, true-to-life colour (not saturated, not glossy, no HDR), a little grain, real textures. It must not look AI-made or like a stock photo. No text, letters, logos, signs with words, buttons or borders anywhere. Fill the frame.",
+ "size": "1024x1024",
+ "quality": "medium",
+ "output_format": "png"
+}

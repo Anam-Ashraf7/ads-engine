@@ -63,13 +63,17 @@ const OPENAI_ERRORS = { 401: 'OpenAI refused the API key.', 400: 'OpenAI said th
 
 /** One call to OpenAI that must return JSON matching `schema`. Records the real cost in the ledger. */
 export function createOpenAI(cfg, { ledger, fetchImpl = fetch } = {}) {
-  async function complete({ instructions, input, schema, name, purpose }) {
+  async function complete({ instructions, input, schema, name, purpose, model: modelArg, effort: effortArg, maxOutputTokens: maxArg }) {
+    // Per-call overrides: creative planning can use a stronger model than the default cheap one.
+    const model = modelArg || cfg.model;
+    const effort = effortArg ?? cfg.effort;
+    const maxOut = maxArg || cfg.maxOutputTokens;
     if (!cfg.key) throw Object.assign(new Error('No OPENAI_API_KEY.'), { code: 'off' });
-    if (!PRICES[cfg.model]) throw Object.assign(new Error(`No price known for ${cfg.model}, so spending can't be tracked. Add it to PRICES first.`), { code: 'price' });
-    const worst = usdOf(cfg.model, Math.ceil((instructions.length + input.length) / 2), cfg.maxOutputTokens); // generous: 2 chars per token
+    if (!PRICES[model]) throw Object.assign(new Error(`No price known for ${model}, so spending can't be tracked. Add it to PRICES first.`), { code: 'price' });
+    const worst = usdOf(model, Math.ceil((instructions.length + input.length) / 2), maxOut); // generous: 2 chars per token
     ledger.allow(worst);
-    const body = { model: cfg.model, instructions, input, max_output_tokens: cfg.maxOutputTokens, store: false, text: { format: { type: 'json_schema', name, schema, strict: true } } };
-    if (cfg.effort) body.reasoning = { effort: cfg.effort };
+    const body = { model, instructions, input, max_output_tokens: maxOut, store: false, text: { format: { type: 'json_schema', name, schema, strict: true } } };
+    if (effort) body.reasoning = { effort };
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), cfg.timeoutMs);
     let r;
@@ -83,8 +87,8 @@ export function createOpenAI(cfg, { ledger, fetchImpl = fetch } = {}) {
     const out = await r.json().catch(() => ({}));
     // Billed even when the answer is unusable, so record usage before judging it.
     const usage = { input: out.usage?.input_tokens ?? 0, output: out.usage?.output_tokens ?? 0, reasoning: out.usage?.output_tokens_details?.reasoning_tokens ?? 0 };
-    const usd = usdOf(cfg.model, usage.input, usage.output);
-    if (usage.input || usage.output) ledger.record({ provider: 'openai', model: cfg.model, purpose, usd, ...usage });
+    const usd = usdOf(model, usage.input, usage.output);
+    if (usage.input || usage.output) ledger.record({ provider: 'openai', model, purpose, usd, ...usage });
     if (!r.ok) {
       const code = out.error?.code ?? '';
       const msg = r.status === 429 ? (/credit|spend|usage|quota/i.test(code + (out.error?.type ?? '')) ? `OpenAI: no credit or a spending limit was reached (${code || out.error?.type}).` : 'OpenAI: too many requests right now.') : (OPENAI_ERRORS[r.status] ?? `OpenAI answered HTTP ${r.status}.`);
@@ -101,7 +105,7 @@ export function createOpenAI(cfg, { ledger, fetchImpl = fetch } = {}) {
     } catch {
       throw Object.assign(new Error('OpenAI did not return valid JSON.'), { code: 'bad-answer', usd });
     }
-    return { json, usage, usd, model: out.model ?? cfg.model, provider: 'openai' };
+    return { json, usage, usd, model: out.model ?? model, provider: 'openai' };
   }
   return { enabled: !!cfg.key, cfg, complete };
 }
